@@ -41,6 +41,40 @@ input {
   background: rgba(245, 160, 74, 0.22);
 }
 
+/* Propagation flash — the AM line softly pulses green as the PD update lands,
+   so the eye catches the change travelling across the split-screen. */
+@keyframes landingPulse {
+  0% {
+    background: rgba(46, 158, 91, 0);
+    box-shadow: 0 0 0 0 rgba(46, 158, 91, 0);
+  }
+  18% {
+    background: rgba(46, 158, 91, 0.16);
+    box-shadow: 0 0 0 3px rgba(46, 158, 91, 0.14);
+  }
+  100% {
+    background: rgba(46, 158, 91, 0);
+    box-shadow: 0 0 0 0 rgba(46, 158, 91, 0);
+  }
+}
+
+/* Review flash — amber pulse when a product is flagged for staleness review
+   (e.g. from logged relational intel), distinct from the green price-landing. */
+@keyframes reviewPulse {
+  0% {
+    background: rgba(232, 144, 42, 0);
+    box-shadow: 0 0 0 0 rgba(232, 144, 42, 0);
+  }
+  18% {
+    background: rgba(232, 144, 42, 0.15);
+    box-shadow: 0 0 0 3px rgba(232, 144, 42, 0.14);
+  }
+  100% {
+    background: rgba(232, 144, 42, 0);
+    box-shadow: 0 0 0 0 rgba(232, 144, 42, 0);
+  }
+}
+
 /* Thin, unobtrusive scrollbars to match the airy aesthetic */
 ::-webkit-scrollbar {
   width: 10px;

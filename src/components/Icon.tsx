@@ -20,6 +20,9 @@ export type IconName =
   | 'chevron-down'
   | 'plus'
   | 'sparkle'
+  | 'source'
+  | 'check'
+  | 'alert'
 
 const paths: Record<IconName, React.ReactNode> = {
   today: (
@@ -118,6 +121,20 @@ const paths: Record<IconName, React.ReactNode> = {
   plus: <path d="M12 5.5v13M5.5 12h13" />,
   sparkle: (
     <path d="M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7L5.5 10l4.7-1.8L12 3.5Z" />
+  ),
+  source: (
+    <>
+      <path d="M7 3.8h6l4 4V19.2a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.8a1 1 0 0 1 1-1Z" />
+      <path d="M13 3.8V8h4" />
+    </>
+  ),
+  check: <path d="M5 12.5l4.5 4.5L19 7" />,
+  alert: (
+    <>
+      <path d="M12 4.2 21 19.2H3L12 4.2Z" />
+      <path d="M12 10.2v4" />
+      <path d="M12 16.9h.01" />
+    </>
   ),
 }
 

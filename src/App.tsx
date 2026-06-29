@@ -1,41 +1,39 @@
 import { colors } from './theme'
-import { Sidebar } from './components/Sidebar'
 import { TopBar } from './components/TopBar'
+import { SplitScreen } from './panes/SplitScreen'
+import { DemoControls } from './components/DemoControls'
+import { PricebookProvider } from './state/store'
 
 export default function App() {
   return (
-    <div
-      style={{
-        display: 'flex',
-        height: '100vh',
-        width: '100vw',
-        overflow: 'hidden',
-        background: colors.appBg,
-      }}
-    >
-      <Sidebar active="Pipeline" />
-
+    <PricebookProvider>
+      {/* No sidebar — the two-persona split-screen is the whole focus. */}
       <div
         style={{
-          flex: 1,
-          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
-          height: '100%',
+          height: '100vh',
+          width: '100vw',
+          overflow: 'hidden',
+          background: colors.appBg,
         }}
       >
-        <TopBar breadcrumb="Pipeline" />
+        <TopBar context="PriceBook" />
 
-        {/* Main canvas — intentionally empty for now. Content lands here next. */}
+        {/* Main canvas — Beat 0 resting state: two-persona split-screen */}
         <main
           style={{
             flex: 1,
             minHeight: 0,
-            overflow: 'auto',
+            overflow: 'hidden',
             background: colors.appBg,
           }}
-        />
+        >
+          <SplitScreen />
+        </main>
+
+        <DemoControls />
       </div>
-    </div>
+    </PricebookProvider>
   )
 }
