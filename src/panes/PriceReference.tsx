@@ -1,0 +1,355 @@
+import { useState, useEffect } from 'react'
+import { colors, radius, shadow, groupLabel } from '../theme'
+import { usePricebook, type ProductFloor } from '../state/store'
+import { relativeFromToday, formatShort } from '../data/today'
+import { cents } from '../data/format'
+import { Sparkline } from '../components/Sparkline'
+import { Icon } from '../components/Icon'
+import { SectionLabel } from '../components/primitives'
+
+// AM landing surface — a market/price reference grid the AM lands on before
+// building a quote. Spreadsheet-familiar (filter, scan, look up), reading from
+// the same shared pricing state the PD authors into. Trend turns rows of
+// numbers into "where is this heading."
+export function PriceReference() {
+  const { state } = usePricebook()
+  const [query, setQuery] = useState('')
+
+  const q = query.trim().toLowerCase()
+  const products = state.products.filter(
+    (p) =>
+      !q ||
+      `${p.product} ${p.grade} ${p.producer} ${p.batchRef}`.toLowerCase().includes(q),
+  )
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <SearchInput value={query} onChange={setQuery} />
+      </div>
+
+      <PriceTable products={products} />
+
+      <span style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 2 }}>
+        Floors &amp; recommendations are PD-set; trend is feedstock-driven (WTI · FRED, daily).
+      </span>
+    </div>
+  )
+}
+
+function SearchInput({
+  value,
+  onChange,
+}: {
+  value: string
+  onChange: (v: string) => void
+}) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 34,
+        width: 280,
+        padding: '0 11px',
+        background: colors.surface,
+        border: `1px solid ${colors.border}`,
+        borderRadius: radius.field,
+      }}
+    >
+      <Icon name="search" size={15} color={colors.textMuted} />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Filter product, grade, or producer…"
+        style={{
+          flex: 1,
+          border: 'none',
+          outline: 'none',
+          background: 'transparent',
+          fontSize: 12.5,
+          color: colors.text,
+        }}
+      />
+      {value && (
+        <button
+          onClick={() => onChange('')}
+          style={{ background: 'transparent', color: colors.textMuted, fontSize: 14, lineHeight: 1, padding: 0 }}
+        >
+          ×
+        </button>
+      )}
+    </div>
+  )
+}
+
+function PriceTable({ products }: { products: ProductFloor[] }) {
+  return (
+    <section
+      style={{
+        background: colors.surface,
+        border: `1px solid ${colors.border}`,
+        borderRadius: radius.card,
+        boxShadow: shadow.card,
+        padding: '2px 16px 4px',
+        overflowX: 'auto',
+      }}
+    >
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead>
+          <tr>
+            <Th>Product</Th>
+            <Th>Grade</Th>
+            <Th>Producer</Th>
+            <Th>Batch</Th>
+            <Th right>Floor</Th>
+            <Th right>Recommended</Th>
+            <Th right>Last Paid</Th>
+            <Th right>Trend</Th>
+            <Th>Updated</Th>
+            <Th />
+          </tr>
+        </thead>
+        <tbody>
+          {products.length === 0 ? (
+            <tr>
+              <td colSpan={10} style={{ padding: '18px 0', textAlign: 'center', fontSize: 12.5, color: colors.textMuted }}>
+                No products match the filter — clear it to see all.
+              </td>
+            </tr>
+          ) : (
+            products.map((p, i) => (
+              <PriceRow key={p.id} p={p} last={i === products.length - 1} />
+            ))
+          )}
+        </tbody>
+      </table>
+    </section>
+  )
+}
+
+function Th({ children, right }: { children?: React.ReactNode; right?: boolean }) {
+  return (
+    <th
+      style={{
+        ...groupLabel,
+        fontSize: 9,
+        textAlign: right ? 'right' : 'left',
+        padding: '11px 12px 11px 0',
+        borderBottom: `1px solid ${colors.border}`,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {children}
+    </th>
+  )
+}
+
+function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
+  const { state } = usePricebook()
+  const [expanded, setExpanded] = useState(false)
+  const [hover, setHover] = useState(false)
+  const updated = p.justUpdated ? 'just now' : relativeFromToday(p.setDate)
+
+  // Live PD→AM propagation marker. Fires when a PD floor update for THIS product
+  // lands (pulse + justUpdated) — including on mount, so toggling to this screen
+  // after a PD change reveals the change, flashes it, then settles. Persists a
+  // few seconds so the switch-over still shows it clearly.
+  const [flashing, setFlashing] = useState(false)
+  const [marker, setMarker] = useState<'shown' | 'fading' | null>(null)
+  useEffect(() => {
+    if (
+      state.pulse > 0 &&
+      state.pulseProductId === p.id &&
+      state.pulseTone === 'current' &&
+      p.justUpdated
+    ) {
+      setFlashing(true)
+      setMarker('shown')
+      const t1 = setTimeout(() => setFlashing(false), 1200)
+      const t2 = setTimeout(() => setMarker('fading'), 4200)
+      const t3 = setTimeout(() => setMarker(null), 5000)
+      return () => {
+        clearTimeout(t1)
+        clearTimeout(t2)
+        clearTimeout(t3)
+      }
+    }
+  }, [state.pulse]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const td: React.CSSProperties = {
+    fontSize: 12,
+    color: colors.text,
+    padding: '12px 12px 12px 0',
+    borderBottom: expanded || last ? 'none' : `1px solid ${colors.borderSoft}`,
+    whiteSpace: 'nowrap',
+    verticalAlign: 'middle',
+  }
+  const num: React.CSSProperties = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }
+
+  return (
+    <>
+      <tr
+        onClick={() => setExpanded((e) => !e)}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        style={{
+          cursor: 'pointer',
+          background: hover || expanded ? colors.appBg : 'transparent',
+          transition: 'background 100ms ease',
+          animation: flashing ? 'landingPulse 1200ms ease' : undefined,
+        }}
+      >
+        <td style={{ ...td, fontWeight: 600 }}>{p.product}</td>
+        <td style={{ ...td, color: colors.textMuted }}>{p.grade}</td>
+        <td style={td}>{p.producer}</td>
+        <td style={{ ...td, color: colors.textMuted, fontSize: 11.5 }}>{p.batchRef}</td>
+        <td style={{ ...num, color: colors.textMuted }}>{cents(p.floor)}</td>
+        <td style={{ ...num, fontWeight: 700 }}>{cents(p.recommended)}</td>
+        <td style={num}>{cents(p.lastPaid)}</td>
+        <td style={{ ...td, textAlign: 'right' }}>
+          <TrendCell trend={p.trend} />
+        </td>
+        <td style={{ ...td, fontSize: 11.5 }}>
+          {marker ? (
+            <UpdatedMarker setBy={p.setBy} fading={marker === 'fading'} />
+          ) : (
+            <span style={{ color: colors.textMuted }}>{updated}</span>
+          )}
+        </td>
+        <td style={{ ...num, paddingRight: 0 }}>
+          <Icon
+            name="chevron-down"
+            size={14}
+            color={colors.textMuted}
+            style={{
+              display: 'inline-block',
+              transform: expanded ? 'rotate(180deg)' : 'none',
+              transition: 'transform 150ms ease',
+            }}
+          />
+        </td>
+      </tr>
+
+      {expanded && (
+        <tr style={{ background: colors.appBg }}>
+          <td
+            colSpan={10}
+            style={{ borderBottom: last ? 'none' : `1px solid ${colors.borderSoft}`, padding: '4px 0 16px' }}
+          >
+            <PriceDetail p={p} />
+          </td>
+        </tr>
+      )}
+    </>
+  )
+}
+
+// Calm, post-hoc "updated just now" marker — soft green, with the PD's name;
+// noticeable then fades. Matches the existing update-marker styling.
+function UpdatedMarker({ setBy, fading }: { setBy: string; fading: boolean }) {
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        background: 'rgba(46,158,91,0.10)',
+        color: colors.success,
+        border: '1px solid rgba(46,158,91,0.22)',
+        borderRadius: 999,
+        padding: '2px 8px',
+        fontSize: 10.5,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        opacity: fading ? 0 : 1,
+        transition: 'opacity 800ms ease',
+      }}
+    >
+      <Icon name="refresh" size={11} color={colors.success} strokeWidth={1.8} />
+      {setBy} · just now
+    </span>
+  )
+}
+
+function TrendCell({ trend }: { trend?: { series: number[]; deltaPct: number } }) {
+  if (!trend) return <span style={{ color: colors.textMuted }}>—</span>
+  const down = trend.deltaPct < 0
+  const color = down ? colors.alert : colors.success
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
+      <Sparkline
+        data={trend.series}
+        width={66}
+        height={22}
+        color={color}
+        fill={false}
+        strokeWidth={1.5}
+        showEndDot={false}
+      />
+      <span style={{ fontSize: 11, fontWeight: 600, color, fontVariantNumeric: 'tabular-nums', minWidth: 44, textAlign: 'right' }}>
+        {down ? '▼' : '▲'} {Math.abs(trend.deltaPct).toFixed(1)}%
+      </span>
+    </span>
+  )
+}
+
+// Depth on demand — recent price points + provenance, consistent with the PD
+// portfolio's row-expand pattern. Numbers don't float without context.
+function PriceDetail({ p }: { p: ProductFloor }) {
+  const down = (p.trend?.deltaPct ?? 0) < 0
+  const color = down ? colors.alert : colors.success
+  const series = p.trend?.series ?? []
+  const hi = series.length ? Math.max(...series) : null
+  const lo = series.length ? Math.min(...series) : null
+
+  return (
+    <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+      {p.trend && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+          <SectionLabel>Recent trend</SectionLabel>
+          <Sparkline data={p.trend.series} width={200} height={56} color={color} strokeWidth={2} />
+          <span style={{ fontSize: 11.5, color: colors.textMuted }}>
+            {hi != null && lo != null ? `Range ${cents(lo)}–${cents(hi)} · ` : ''}
+            <span style={{ color, fontWeight: 600 }}>
+              {down ? '▼' : '▲'} {Math.abs(p.trend.deltaPct).toFixed(1)}%
+            </span>{' '}
+            recent
+          </span>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 240 }}>
+        <SectionLabel>Source</SectionLabel>
+        <SourceLine icon="source" label="Floor & recommended">
+          set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch {p.batchRef}
+        </SourceLine>
+        <SourceLine icon="signal" label="Trend">
+          feedstock-driven — {p.feedstock} (FRED, daily)
+        </SourceLine>
+      </div>
+    </div>
+  )
+}
+
+function SourceLine({
+  icon,
+  label,
+  children,
+}: {
+  icon: 'source' | 'signal'
+  label: string
+  children: React.ReactNode
+}) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+      <Icon name={icon} size={13} color={colors.textMuted} style={{ marginTop: 1 }} />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+        <span style={{ ...groupLabel, fontSize: 9 }}>{label}</span>
+        <span style={{ fontSize: 12, color: colors.text }}>{children}</span>
+      </div>
+    </div>
+  )
+}
+

@@ -7,7 +7,7 @@ import {
   type SetStateAction,
 } from 'react'
 import { TODAY_ISO } from '../data/today'
-import { money } from '../data/format'
+import { money, lineTotal } from '../data/format'
 
 // ── Shared state (spec §9) ───────────────────────────────────────────────
 // One in-memory object. Both panes read from it; Beat 1+ will mutate it and
@@ -34,7 +34,11 @@ export interface ProductFloor {
   justUpdated?: boolean // set true right after a live PD update → "just now"
   intelNote?: string // relational intel that triggered a staleness review
   intelBy?: string // who logged that intel (the acting PD)
+  intelDate?: string // ISO date the intel was logged (absolute, off demo "today")
   pdPortfolio?: boolean // true = shown in the PD's floor list (left pane)
+  // Indicative recent market-price direction (¢/lb), feedstock-driven (crude).
+  // Used by the AM price-reference grid's Trend column.
+  trend?: { series: number[]; deltaPct: number }
 }
 
 export interface QuoteLine {
@@ -77,6 +81,7 @@ export interface Signal {
   deltaPct?: number // move since reference (negative = down)
   sinceLabel?: string // 'since 8 Jun'
   direction: 'up' | 'down' | 'flat'
+  asOf?: string // ISO date of the latest reading (daily FRED series)
 }
 
 export interface AppState {
@@ -84,9 +89,10 @@ export interface AppState {
   quote: Quote
   audit: AuditEntry[]
   signals: {
+    // Two real, daily, free FRED feedstock drivers. The decision-grade resin
+    // signals (spot/monomer/announcements) are a paid industry feed → v2.
     wti: Signal
     henryHub: Signal
-    ppi: Signal[]
   }
   // Propagation pulse — bumped on every live update so the receiving pane can
   // flash the changed line. `pulseProductId` says which line just changed;
@@ -97,6 +103,13 @@ export interface AppState {
   // Audit pulse — bumped when an override lands, so the PD feed flashes the
   // newly-prepended (live) entry.
   auditPulse: number
+  // Cross-module notification cue — set only when a PD floor update propagates,
+  // to imply the refresh also reaches the AM in Pipeline / Workspace. The id
+  // changes per event so the toast re-fires; null when nothing to show.
+  notification: { id: number; source: string; message: string } | null
+  // Finalized offer — set by "Create offer" (the commit gate); drives the
+  // "sent to customer" confirmation. null until committed; cleared on close/reset.
+  offer: { sentTo: string; total: number; overrideReason: string | null } | null
 }
 
 // ── Initial state — every value locked to spec §4, §5, §7 ────────────────
@@ -105,7 +118,7 @@ const initialState: AppState = {
     {
       id: 'hdpe',
       product: 'HDPE',
-      grade: 'blow-molding grade',
+      grade: 'Blow molding',
       producer: 'Gulfstone Polymers',
       owningPD: 'Maya Chen',
       batchCost: 62,
@@ -119,14 +132,14 @@ const initialState: AppState = {
       feedstock: 'WTI crude',
       status: 'current',
       pdPortfolio: true,
+      trend: { series: [83, 84, 82, 80, 79, 77.5, 78], deltaPct: -4.0 },
     },
     {
-      // Alternative HDPE batch (Meridian) — same polymer, different cost basis →
-      // different floor. Selectable when the AM builds an HDPE line; NOT shown in
-      // the PD floor list (pdPortfolio: false), so the PD pane is unchanged.
+      // Second HDPE batch (Meridian) — same polymer, different cost basis →
+      // different floor. Shown in the PD portfolio AND selectable on the AM side.
       id: 'hdpe-mer',
       product: 'HDPE',
-      grade: 'blow-molding grade',
+      grade: 'Blow molding',
       producer: 'Meridian Petrochem',
       owningPD: 'Maya Chen',
       batchCost: 65,
@@ -139,12 +152,13 @@ const initialState: AppState = {
       rationale: 'Higher batch cost basis than the Gulfstone lot',
       feedstock: 'WTI crude',
       status: 'current',
-      pdPortfolio: false,
+      pdPortfolio: true,
+      trend: { series: [85, 86, 84, 82.5, 81, 79.5, 80], deltaPct: -3.6 },
     },
     {
       id: 'pp',
       product: 'PP',
-      grade: 'injection-molding grade',
+      grade: 'Injection molding',
       producer: 'Meridian Petrochem',
       owningPD: 'David Okafor',
       batchCost: 58,
@@ -158,6 +172,7 @@ const initialState: AppState = {
       feedstock: 'WTI crude (via propylene)',
       status: 'stale',
       pdPortfolio: true,
+      trend: { series: [75, 76, 74, 73, 72, 71.5, 72], deltaPct: -2.9 },
     },
   ],
   // The AM now BUILDS the quote from empty — no seeded line items. The customer
@@ -258,41 +273,34 @@ const initialState: AppState = {
       label: 'WTI Crude',
       value: 78.94, // latest real (22 Jun 2026)
       unit: '/bbl',
-      // Real FRED points — spring spike + recent correction (spec §7)
-      series: [65.3, 80.88, 90.77, 94.65, 98.48, 95.0, 88.62, 79.8, 80.35, 78.94],
+      // Real FRED points: March climb to a ~$98 spring peak, an elevated plateau
+      // through early June, then the sharp June correction down to $78.94. This
+      // shape is load-bearing — it proves crude corrected (→ PP floor is stale).
+      series: [65.3, 80.88, 90.77, 98.48, 96.11, 95.96, 95.0, 88.62, 84.65, 79.8, 80.35, 78.94],
       deltaPct: -16.9, // 95.00 (8 Jun) → 78.94 ≈ −17% correction
       sinceLabel: 'since 8 Jun',
       direction: 'down',
+      asOf: '2026-06-22', // latest daily reading
     },
     henryHub: {
       code: 'DHHNGSP',
       label: 'Henry Hub',
       value: 3.16, // latest real (22 Jun 2026)
       unit: '/MMBtu',
-      series: [3.06, 3.1, 3.25, 3.08, 3.16, 3.06, 3.1, 3.16], // calm/flat
-      direction: 'flat',
+      // Indicative roughly-flat — reads as steady, no false volatility.
+      series: [3.1, 3.18, 3.27, 3.16, 3.06, 3.1, 3.25, 3.08, 3.16],
+      deltaPct: 1.9, // 3.10 (8 Jun) → 3.16 ≈ +1.9%, essentially flat
+      sinceLabel: 'since 8 Jun',
+      direction: 'up',
+      asOf: '2026-06-22', // latest daily reading
     },
-    ppi: [
-      {
-        code: 'WPU0711',
-        label: 'PPI: Synthetic Rubber / Ethylene-Propylene',
-        value: 302.943, // May 2026
-        unit: '',
-        direction: 'up',
-      },
-      {
-        code: 'WPU0713',
-        label: 'PPI: Misc Rubber Products',
-        value: 268.192, // May 2026
-        unit: '',
-        direction: 'up',
-      },
-    ],
   },
   pulse: 0,
   pulseProductId: null,
   pulseTone: 'current',
   auditPulse: 0,
+  notification: null,
+  offer: null,
 }
 
 // Fresh deep copy — used to seed state and to reset the demo for rehearsal.
@@ -313,6 +321,9 @@ export function applyFloorUpdate(
   recommended: number,
   editedBy = 'Maya Chen',
 ): AppState {
+  const prod = prev.products.find((p) => p.id === productId)
+  const productName = prod?.product ?? 'Pricing'
+
   return {
     ...prev,
     products: prev.products.map((p) =>
@@ -326,6 +337,9 @@ export function applyFloorUpdate(
             status: 'current',
             justUpdated: true,
             rationale: 'Floor updated by PD',
+            intelNote: undefined, // re-pricing resolves any logged review
+            intelBy: undefined,
+            intelDate: undefined,
           }
         : p,
     ),
@@ -338,6 +352,12 @@ export function applyFloorUpdate(
     pulse: prev.pulse + 1,
     pulseProductId: productId,
     pulseTone: 'current',
+    // Cross-module cue — implies the refresh follows the AM into Pipeline/Workspace.
+    notification: {
+      id: prev.pulse + 1,
+      source: 'PriceBook',
+      message: `${productName} pricing updated on ${prev.quote.customer} quote`,
+    },
   }
 }
 
@@ -412,47 +432,68 @@ export function setLineRate(
   }
 }
 
-// ── Beat 4 — AM files an accountable below-floor override ─────────────────
-// Closes the loop in the AM→PD direction. The breach stops blocking (the line
-// becomes accepted-but-flagged with the reason attached), and a new entry lands
-// at the top of the PD's audit feed — tier-stamped, "just now", flashing.
-export function submitOverride(
-  prev: AppState,
-  productId: string,
-  reason: string,
-): AppState {
-  const line = prev.quote.lines.find((l) => l.productId === productId)
-  const p = prev.products.find((x) => x.id === productId)
-  if (!line || !p) return prev
+// ── The commit gate — "Create offer" finalizes the quote ─────────────────
+// Two paths fire from one click:
+//   • All lines at/above floor → clean send, no audit entry.
+//   • Any line below floor → a reason is required NOW (passed in); only then
+//     does the offer go through, and the accountability record is written AT
+//     THIS MOMENT — tier-stamped audit entries flash onto the PD feed, in the
+//     same instant the customer-handoff confirmation appears on the AM side.
+// Below-floor edits during editing are pure feedback and leave no trace.
+export function createOffer(prev: AppState, reason: string | null): AppState {
+  const floorOf = (id: string) =>
+    prev.products.find((p) => p.id === id)?.floor ?? 0
+  const total = prev.quote.lines.reduce(
+    (s, ln) => s + lineTotal(ln.rate, ln.qty),
+    0,
+  )
+  const below = prev.quote.lines.filter((ln) => ln.rate < floorOf(ln.productId))
+  const hasOverride = reason != null && below.length > 0
 
-  const gapDollars = Math.abs(((p.floor - line.rate) / 100) * line.qty)
-  const entry: AuditEntry = {
-    id: `live-${prev.auditPulse + 1}`,
-    when: 'just now',
-    am: prev.quote.am,
-    customer: prev.quote.customer,
-    tier: prev.quote.tier, // B — repeat buyer → defensible contrast to Tagg/C
-    product: p.product,
-    floor: p.floor,
-    quoted: line.rate,
-    impact: `~−${money(gapDollars)}`,
-    reason,
-    tone: 'defensible',
-    live: true,
+  // Clean path — nothing recorded.
+  if (!hasOverride) {
+    return {
+      ...prev,
+      offer: { sentTo: prev.quote.customer, total, overrideReason: null },
+    }
   }
+
+  // Override path — write a tier-stamped audit entry per below-floor line.
+  const entries: AuditEntry[] = below.map((ln, i) => {
+    const p = prev.products.find((x) => x.id === ln.productId)!
+    const gapDollars = Math.abs(((p.floor - ln.rate) / 100) * ln.qty)
+    return {
+      id: `live-${prev.auditPulse + 1}-${i}`,
+      when: 'just now',
+      am: prev.quote.am,
+      customer: prev.quote.customer,
+      tier: prev.quote.tier, // B — repeat buyer → defensible vs Tagg/C
+      product: p.product,
+      floor: p.floor,
+      quoted: ln.rate,
+      impact: `~−${money(gapDollars)}`,
+      reason,
+      tone: 'defensible',
+      live: true,
+    }
+  })
 
   return {
     ...prev,
     quote: {
       ...prev.quote,
       lines: prev.quote.lines.map((ln) =>
-        ln.productId === productId ? { ...ln, override: { reason } } : ln,
+        below.includes(ln) ? { ...ln, override: { reason } } : ln,
       ),
     },
-    // prepend the live entry; clear any prior live flag so only the newest flashes
-    audit: [entry, ...prev.audit.map((e) => ({ ...e, live: false }))],
+    audit: [...entries, ...prev.audit.map((e) => ({ ...e, live: false }))],
     auditPulse: prev.auditPulse + 1,
+    offer: { sentTo: prev.quote.customer, total, overrideReason: reason },
   }
+}
+
+export function clearOffer(prev: AppState): AppState {
+  return { ...prev, offer: null }
 }
 
 // ── PD confirms a stale floor is still current ───────────────────────────
@@ -473,33 +514,106 @@ export function confirmCurrent(prev: AppState, productId: string): AppState {
             rationale: 'Reviewed — floor confirmed current',
             intelNote: undefined,
             intelBy: undefined,
+            intelDate: undefined,
           }
         : p,
     ),
   }
 }
 
+// ── Bulk CSV import — PD updates floors/recommendations from a spreadsheet ─
+// Matches rows to products by batch ref and updates floor + recommended,
+// re-stamping them as freshly set (like applyFloorUpdate, but in bulk). Changed
+// quote lines follow to the new recommended, so propagation still works.
+export interface ImportRow {
+  batch: string
+  floor: number
+  recommended: number
+}
+
+export function importPortfolio(prev: AppState, rows: ImportRow[]): AppState {
+  const byBatch = new Map(rows.map((r) => [r.batch, r]))
+  let firstChanged: string | null = null
+
+  const products = prev.products.map((p) => {
+    const r = byBatch.get(p.batchRef)
+    if (!r || (r.floor === p.floor && r.recommended === p.recommended)) return p
+    if (!firstChanged) firstChanged = p.id
+    return {
+      ...p,
+      floor: r.floor,
+      recommended: r.recommended,
+      setBy: 'Maya Chen',
+      setDate: TODAY_ISO,
+      status: 'current' as Status,
+      justUpdated: true,
+      rationale: 'Bulk CSV import',
+      intelNote: undefined,
+      intelBy: undefined,
+      intelDate: undefined,
+    }
+  })
+
+  const lines = prev.quote.lines.map((ln) => {
+    const prod = products.find((x) => x.id === ln.productId)
+    const r = prod ? byBatch.get(prod.batchRef) : undefined
+    return r ? { ...ln, rate: r.recommended } : ln
+  })
+
+  return {
+    ...prev,
+    products,
+    quote: { ...prev.quote, lines },
+    ...(firstChanged
+      ? {
+          pulse: prev.pulse + 1,
+          pulseProductId: firstChanged,
+          pulseTone: 'current' as const,
+          notification: {
+            id: prev.pulse + 1,
+            source: 'PriceBook',
+            message: `Portfolio pricing updated on ${prev.quote.customer} quote`,
+          },
+        }
+      : {}),
+  }
+}
+
 // ── Relational tier — PD logs informal market intel ──────────────────────
 // A signal no API could catch (e.g. a producer rep flagging supply tightness).
-// The human's read becomes actionable: it flips the affected product into
-// "needs review", exactly as a market move would — without re-setting the
-// floor itself (the price is unchanged, it's just flagged for a fresh look).
+// Intel is ALWAYS captured on the tagged product(s); whether it's an alarm is
+// the PD's choice. `flag: true` (actionable — "reprice this") also flips the
+// product to "needs review"; `flag: false` attaches it as background context
+// only and leaves the product's current state untouched. Intel ≠ price wrong.
 export function logMarketIntel(
   prev: AppState,
-  productId: string,
+  productIds: string[],
   note: string,
+  flag: boolean,
   loggedBy = 'Maya Chen',
 ): AppState {
+  const targets = new Set(productIds)
   return {
     ...prev,
     products: prev.products.map((p) =>
-      p.id === productId
-        ? { ...p, status: 'stale', justUpdated: false, intelNote: note, intelBy: loggedBy }
+      targets.has(p.id)
+        ? {
+            ...p,
+            status: flag ? 'stale' : p.status, // note-only leaves state as-is
+            intelNote: note,
+            intelBy: loggedBy,
+            intelDate: TODAY_ISO,
+          }
         : p,
     ),
-    pulse: prev.pulse + 1,
-    pulseProductId: productId,
-    pulseTone: 'review',
+    // Only a flag is a review trigger worth pulsing.
+    ...(flag
+      ? {
+          pulse: prev.pulse + 1,
+          pulseProductId: productIds[0] ?? null,
+          pulseTone: 'review' as const,
+        }
+      : {}),
   }
 }
 

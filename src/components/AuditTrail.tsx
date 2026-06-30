@@ -1,50 +1,92 @@
 import { useEffect, useState } from 'react'
 import { colors, radius, shadow, groupLabel } from '../theme'
 import { usePricebook, type AuditEntry } from '../state/store'
-import { cents } from '../data/format'
 
-// PD override audit feed (spec §6) — ranked rows, tier pills, leak vs defensible
-// tone. A live override lands at the top with a green flash (visible travel).
+// PD override audit ledger (spec §6) — a clean table inside a white Vailent
+// dashboard card, consistent with the portfolio and quote cards. Columns
+// auto-size so nothing truncates; the gap is the single price column. Clean
+// alignment lets the leakage pattern (same AM × account × low tier, worsening
+// gaps) read at a glance.
+
+// "24 Jun 2026, 3:38 PM" → "24 Jun" (year/time are noise for the pattern).
+function shortWhen(w: string): string {
+  if (w === 'just now') return w
+  return w.split(',')[0].replace(/\s20\d\d$/, '')
+}
+
+const minus = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)}¢`
+
 export function AuditTrail() {
   const { state } = usePricebook()
   const { audit, auditPulse } = state
 
   return (
-    <section
-      style={{
-        background: colors.surface,
-        border: `1px solid ${colors.border}`,
-        borderRadius: radius.cardLg,
-        boxShadow: shadow.card,
-        overflow: 'hidden',
-      }}
-    >
-      <div
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={groupLabel}>Override Audit Trail</span>
+
+      {/* white Vailent dashboard card — same fill / radius / shadow as the others */}
+      <section
         style={{
-          padding: '13px 16px',
-          borderBottom: `1px solid ${colors.borderSoft}`,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
+          background: colors.surface,
+          border: `1px solid ${colors.border}`,
+          borderRadius: radius.card,
+          boxShadow: shadow.card,
+          padding: '6px 18px 8px',
+          overflowX: 'auto', // fallback only on very narrow widths
         }}
       >
-        <span style={groupLabel}>Override Audit Trail</span>
-        <span style={{ fontSize: 11.5, color: colors.textMuted }}>
-          {audit.length} entries
-        </span>
-      </div>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <Th>Date</Th>
+              <Th>Acct Manager</Th>
+              <Th>Customer</Th>
+              <Th>Tier</Th>
+              <Th>Product</Th>
+              <Th right>Gap</Th>
+              <Th wide>Reason</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {audit.map((e, i) => (
+              <AuditRow
+                key={e.id}
+                entry={e}
+                auditPulse={auditPulse}
+                last={i === audit.length - 1}
+              />
+            ))}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  )
+}
 
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
-        {audit.map((e, i) => (
-          <AuditRow
-            key={e.id}
-            entry={e}
-            auditPulse={auditPulse}
-            last={i === audit.length - 1}
-          />
-        ))}
-      </div>
-    </section>
+function Th({
+  children,
+  right,
+  wide,
+}: {
+  children: React.ReactNode
+  right?: boolean
+  wide?: boolean
+}) {
+  return (
+    <th
+      style={{
+        ...groupLabel,
+        fontSize: 9,
+        letterSpacing: '0.06em',
+        textAlign: right ? 'right' : 'left',
+        padding: '9px 14px 9px 0',
+        borderBottom: `1px solid ${colors.border}`,
+        whiteSpace: 'nowrap',
+        width: wide ? '100%' : undefined, // Reason absorbs the slack
+      }}
+    >
+      {children}
+    </th>
   )
 }
 
@@ -59,9 +101,8 @@ function AuditRow({
 }) {
   const leak = entry.tone === 'leak'
   const gap = entry.quoted - entry.floor // negative
-  const dollarImpact = entry.impact.includes('$')
 
-  // Flash the live entry when it lands.
+  // Flash the live entry when it lands from "Create offer".
   const [flashing, setFlashing] = useState(false)
   useEffect(() => {
     if (entry.live && auditPulse > 0) {
@@ -71,93 +112,93 @@ function AuditRow({
     }
   }, [auditPulse]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return (
-    <div
-      style={{
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 12,
-        padding: '12px 16px',
-        borderBottom: last ? 'none' : `1px solid ${colors.borderSoft}`,
-        animation: flashing ? 'landingPulse 1200ms ease' : undefined,
-      }}
-    >
-      {/* left: who / what / why */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <TierTag tier={entry.tier} />
-          <span style={{ fontSize: 13.5, fontWeight: 600, color: colors.text }}>
-            {entry.customer}
-          </span>
-          <span style={{ fontSize: 12.5, color: colors.textMuted }}>· {entry.product}</span>
-        </div>
-        <span style={{ fontSize: 11.5, color: colors.textMuted }}>
-          {entry.am} · {entry.when}
-        </span>
-        <span style={{ fontSize: 12, color: colors.text }}>“{entry.reason}”</span>
-      </div>
+  const td: React.CSSProperties = {
+    fontSize: 11.5,
+    color: colors.text,
+    padding: '11px 14px 11px 0',
+    borderBottom: last ? 'none' : `1px solid ${colors.borderSoft}`,
+    whiteSpace: 'nowrap',
+    verticalAlign: 'middle',
+  }
 
-      {/* right: the economics */}
-      <div
-        style={{
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'flex-end',
-          gap: 3,
-          flexShrink: 0,
-        }}
-      >
-        <span
-          style={{
-            fontSize: 15,
-            fontWeight: 700,
-            color: leak ? colors.alert : colors.text,
-            letterSpacing: '-0.01em',
-          }}
-        >
-          {gap}¢
-        </span>
-        <span style={{ fontSize: 11, color: colors.textMuted }}>
-          floor {cents(entry.floor)} → {cents(entry.quoted)}
-        </span>
-        <span
-          style={{
-            fontSize: 11.5,
-            fontWeight: dollarImpact ? 600 : 500,
-            color: leak && dollarImpact ? colors.alert : colors.textMuted,
-          }}
-        >
-          {entry.impact}
-        </span>
-      </div>
-    </div>
+  return (
+    <tr style={{ animation: flashing ? 'landingPulse 1200ms ease' : undefined }}>
+      <td style={{ ...td, color: colors.textMuted }}>{shortWhen(entry.when)}</td>
+      <td style={{ ...td, fontWeight: 600 }}>{entry.am}</td>
+      <td style={td}>{entry.customer}</td>
+      <td style={td}>
+        <TierTag tier={entry.tier} />
+      </td>
+      <td style={td}>{entry.product}</td>
+      <td style={{ ...td, textAlign: 'right' }}>
+        <GapCell gap={gap} leak={leak} />
+      </td>
+      <td style={{ ...td, color: colors.textMuted }}>{entry.reason}</td>
+    </tr>
   )
 }
 
-// Compact tier pill — subtle tints (no blue): A green, B neutral, C amber.
+// Gap: red + severity-scaled for leakage breaches; muted/neutral for defensible.
+function GapCell({ gap, leak }: { gap: number; leak: boolean }) {
+  if (!leak) {
+    return (
+      <span
+        style={{
+          fontSize: 11.5,
+          fontWeight: 600,
+          color: colors.textMuted,
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {minus(gap)}
+      </span>
+    )
+  }
+  const sev = Math.min(Math.abs(gap), 5) / 5 // bigger gap → stronger red
+  return (
+    <span
+      style={{
+        display: 'inline-block',
+        background: `rgba(229,84,75,${(0.12 + sev * 0.16).toFixed(2)})`,
+        color: colors.alert,
+        fontSize: 11.5,
+        fontWeight: 700,
+        borderRadius: 6,
+        padding: '2px 8px',
+        fontVariantNumeric: 'tabular-nums',
+      }}
+    >
+      {minus(gap)}
+    </span>
+  )
+}
+
+// Compact, prominent tier badge — A green, B neutral, C amber (no blue).
 function TierTag({ tier }: { tier: string }) {
-  const map: Record<string, { color: string; bg: string }> = {
-    A: { color: colors.success, bg: 'rgba(46,158,91,0.12)' },
-    B: { color: colors.textMuted, bg: colors.appBgDeep },
-    C: { color: colors.warning, bg: 'rgba(232,144,42,0.13)' },
+  const map: Record<string, { color: string; bg: string; border: string }> = {
+    A: { color: colors.success, bg: 'rgba(46,158,91,0.15)', border: 'transparent' },
+    B: { color: colors.textMuted, bg: colors.appBgDeep, border: colors.border },
+    C: { color: colors.warning, bg: 'rgba(232,144,42,0.17)', border: 'transparent' },
   }
   const s = map[tier] ?? map.B
   return (
     <span
       style={{
-        fontSize: 10.5,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minWidth: 22,
+        height: 20,
+        padding: '0 6px',
+        borderRadius: 6,
+        fontSize: 11,
         fontWeight: 700,
-        letterSpacing: '0.02em',
         color: s.color,
         background: s.bg,
-        border: `1px solid ${tier === 'B' ? colors.border : 'transparent'}`,
-        borderRadius: 999,
-        padding: '2px 8px',
-        lineHeight: 1.4,
-        whiteSpace: 'nowrap',
+        border: `1px solid ${s.border}`,
       }}
     >
-      Tier {tier}
+      {tier}
     </span>
   )
 }

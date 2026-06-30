@@ -23,6 +23,7 @@ export type IconName =
   | 'source'
   | 'check'
   | 'alert'
+  | 'refresh'
 
 const paths: Record<IconName, React.ReactNode> = {
   today: (
@@ -134,6 +135,14 @@ const paths: Record<IconName, React.ReactNode> = {
       <path d="M12 4.2 21 19.2H3L12 4.2Z" />
       <path d="M12 10.2v4" />
       <path d="M12 16.9h.01" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M20 11.5a8 8 0 0 0-13.7-5.2L3.5 9" />
+      <path d="M4 4.5V9h4.5" />
+      <path d="M4 12.5a8 8 0 0 0 13.7 5.2L20.5 15" />
+      <path d="M20 19.5V15h-4.5" />
     </>
   ),
 }

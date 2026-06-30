@@ -1,83 +1,171 @@
-import { colors } from '../theme'
+import { useState } from 'react'
+import { colors, radius } from '../theme'
+import { Icon } from './Icon'
 
-// Slim header — keeps the "lives inside Vailent / Pipeline" framing with just
-// the brand + current-context label, plus the user avatar. No search / CTAs /
-// notifications: none are used in the demo, so they'd only add noise.
-export function TopBar({ context = 'PriceBook' }: { context?: string }) {
+export type PersonaView = 'pd' | 'am'
+
+// Vailent platform top bar: breadcrumb/context (left), command search (center),
+// persona toggle + action cluster (right). Identical across personas.
+export function TopBar({
+  context = 'PriceBook',
+  view,
+  onViewChange,
+}: {
+  context?: string
+  view: PersonaView
+  onViewChange: (v: PersonaView) => void
+}) {
   return (
     <header
       style={{
-        height: 56,
+        height: 60,
         flexShrink: 0,
         borderBottom: `1px solid ${colors.border}`,
         background: colors.appBg,
         display: 'flex',
         alignItems: 'center',
-        gap: 14,
-        padding: '0 24px',
+        gap: 16,
+        padding: '0 22px',
       }}
     >
-      {/* Brand */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-        <img
-          src="/vailent_logo.jpg"
-          alt="Vailent"
-          width={26}
-          height={26}
-          style={{ borderRadius: 7, display: 'block', objectFit: 'cover' }}
-        />
-        <span
-          style={{
-            fontSize: 16,
-            fontWeight: 700,
-            letterSpacing: '-0.01em',
-            color: colors.text,
-          }}
-        >
-          Vailent
-        </span>
-        <span
-          style={{
-            fontSize: 9,
-            fontWeight: 700,
-            letterSpacing: '0.06em',
-            color: colors.textMuted,
-            border: `1px solid ${colors.border}`,
-            borderRadius: 5,
-            padding: '2px 5px',
-            lineHeight: 1,
-          }}
-        >
-          PRO
-        </span>
+      {/* Breadcrumb / context */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <Icon name="pricebook" size={17} color={colors.text} strokeWidth={1.7} />
+        <span style={{ fontSize: 14.5, fontWeight: 600, color: colors.text }}>{context}</span>
       </div>
 
-      {/* Current-context label */}
-      <span style={{ fontSize: 15, color: colors.border, fontWeight: 300 }}>/</span>
-      <span style={{ fontSize: 14, fontWeight: 600, color: colors.text }}>
-        {context}
-      </span>
+      {/* Persona toggle */}
+      <PersonaToggle view={view} onViewChange={onViewChange} />
 
-      {/* Push the orientation pill to the far right */}
       <div style={{ flex: 1 }} />
 
-      {/* Quiet POC orientation label — understated, not a loud badge */}
-      <span
-        style={{
-          fontSize: 11,
-          fontWeight: 500,
-          color: colors.textMuted,
-          background: colors.appBgDeep,
-          border: `1px solid ${colors.border}`,
-          borderRadius: 999,
-          padding: '4px 10px',
-          lineHeight: 1,
-          letterSpacing: '0.01em',
-          flexShrink: 0,
-        }}
-      >
-        v1 · POC
-      </span>
+      {/* Action cluster */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+        <IconButton name="bell" />
+        <IconButton name="chat" />
+        <PersonaBadge view={view} />
+      </div>
     </header>
   )
 }
+
+// The active persona, top-right — changes as the toggle switches PD ↔ AM.
+function PersonaBadge({ view }: { view: PersonaView }) {
+  const persona =
+    view === 'pd'
+      ? { initials: 'MC', name: 'Maya Chen', role: 'Product Director' }
+      : { initials: 'SR', name: 'Sam Rivera', role: 'Account Manager' }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginLeft: 4, paddingLeft: 10, borderLeft: `1px solid ${colors.border}` }}>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: 1.25 }}>
+        <span style={{ fontSize: 12.5, fontWeight: 600, color: colors.text, whiteSpace: 'nowrap' }}>
+          {persona.name}
+        </span>
+        <span style={{ fontSize: 10.5, color: colors.textMuted, whiteSpace: 'nowrap' }}>
+          {persona.role}
+        </span>
+      </div>
+      <div
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 999,
+          background: 'linear-gradient(135deg, #C9C4BB 0%, #E4E0D8 100%)',
+          color: colors.text,
+          fontSize: 11,
+          fontWeight: 700,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          flexShrink: 0,
+          border: `1px solid ${colors.border}`,
+        }}
+      >
+        {persona.initials}
+      </div>
+    </div>
+  )
+}
+
+function PersonaToggle({
+  view,
+  onViewChange,
+}: {
+  view: PersonaView
+  onViewChange: (v: PersonaView) => void
+}) {
+  return (
+    <div
+      style={{
+        flexShrink: 0,
+        display: 'inline-flex',
+        gap: 2,
+        padding: 3,
+        background: colors.appBgDeep,
+        border: `1px solid ${colors.border}`,
+        borderRadius: 999,
+      }}
+    >
+      <Segment active={view === 'pd'} onClick={() => onViewChange('pd')}>
+        Product Director
+      </Segment>
+      <Segment active={view === 'am'} onClick={() => onViewChange('am')}>
+        Account Manager
+      </Segment>
+    </div>
+  )
+}
+
+function Segment({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        fontSize: 12,
+        fontWeight: 600,
+        color: active ? '#fff' : colors.textMuted,
+        background: active ? colors.buttonPrimary : 'transparent',
+        border: '1px solid transparent',
+        boxShadow: active ? '0 1px 2px rgba(26,26,26,0.12)' : 'none',
+        borderRadius: 999,
+        padding: '6px 13px',
+        whiteSpace: 'nowrap',
+        transition: 'background 120ms ease, color 120ms ease',
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function IconButton({ name }: { name: 'bell' | 'chat' }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: radius.field,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: hover ? colors.surface : 'transparent',
+        border: `1px solid ${hover ? colors.border : 'transparent'}`,
+        transition: 'background 120ms ease, border-color 120ms ease',
+      }}
+    >
+      <Icon name={name} size={18} color={colors.textMuted} />
+    </button>
+  )
+}
+

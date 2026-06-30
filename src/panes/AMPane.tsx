@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
-import { colors, radius, shadow } from '../theme'
+import { colors, radius, shadow, groupLabel } from '../theme'
 import {
   usePricebook,
   productFor,
   setLineRate,
-  submitOverride,
+  createOffer,
   addQuoteLine,
   catalogGroups,
   type QuoteLine,
@@ -12,16 +12,22 @@ import {
   type ProductFloor,
 } from '../state/store'
 import { formatShort } from '../data/today'
-import { cents, centsRate, money, lb, lineTotal, grossMarginPct } from '../data/format'
-import { PaneHeader, SectionLabel, TierPill } from '../components/primitives'
+import { cents, money, lb, lineTotal, grossMarginPct } from '../data/format'
+import { PaneHeader, SectionLabel } from '../components/primitives'
 import { Icon } from '../components/Icon'
+import { CommitReasonDialog, OfferSentDialog } from '../components/OfferDialogs'
 
-// Beat 3 makes the HDPE rate editable; PP stays static for now.
-const EDITABLE_PRODUCT = 'hdpe'
-
-export function AMPane({ active = false }: { active?: boolean }) {
-  const { state } = usePricebook()
+export function AMPane({
+  active = false,
+  onBack,
+}: {
+  active?: boolean
+  onBack?: () => void
+}) {
+  const { state, setState } = usePricebook()
   const { quote } = state
+  const [reasonOpen, setReasonOpen] = useState(false)
+  const [tierOpen, setTierOpen] = useState(false)
 
   const total = quote.lines.reduce(
     (sum, ln) => sum + lineTotal(ln.rate, ln.qty),
@@ -29,14 +35,41 @@ export function AMPane({ active = false }: { active?: boolean }) {
   )
   const empty = quote.lines.length === 0
 
-  // Guardrail: a line priced below floor blocks the default submit — unless it
-  // carries an accountable override (Beat 4), which lets the quote proceed.
-  const blocked = quote.lines.some(
-    (ln) => ln.rate < productFor(state, ln.productId).floor && !ln.override,
+  // Below-floor lines are flagged live as feedback, but nothing is recorded
+  // until "Create offer". The commit gate decides the path:
+  const belowFloor = quote.lines.some(
+    (ln) => ln.rate < productFor(state, ln.productId).floor,
   )
+
+  const handleCreateOffer = () => {
+    if (belowFloor) {
+      setReasonOpen(true) // require the override reason now, at commit
+    } else {
+      setState((prev) => createOffer(prev, null)) // clean send
+    }
+  }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+      {onBack && (
+        <button
+          onClick={onBack}
+          style={{
+            alignSelf: 'flex-start',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            fontSize: 12.5,
+            fontWeight: 600,
+            color: colors.textMuted,
+            background: 'transparent',
+            padding: 0,
+            marginBottom: -8,
+          }}
+        >
+          ← Price reference
+        </button>
+      )}
       <PaneHeader
         initials="SR"
         name="Sam Rivera"
@@ -79,12 +112,16 @@ export function AMPane({ active = false }: { active?: boolean }) {
               >
                 {quote.customer}
               </span>
-              <span style={{ fontSize: 12, color: colors.textMuted }}>
-                {quote.relationship}
-              </span>
             </div>
-            <TierPill tier={quote.tier} />
+            <TierPillButton
+              tier={quote.tier}
+              open={tierOpen}
+              onClick={() => setTierOpen((v) => !v)}
+            />
           </div>
+
+          {/* Tier detail — on demand, inline (never covers the PD pane) */}
+          {tierOpen && <TierDetail tier={quote.tier} />}
 
           {/* Line items — built one at a time from empty */}
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -106,11 +143,208 @@ export function AMPane({ active = false }: { active?: boolean }) {
             <AddLine />
           </div>
 
-          {/* Quote total + submit (blocked while any line is below floor) */}
-          <QuoteFooter total={total} blocked={blocked} empty={empty} />
+          {/* Quote total + the commit gate */}
+          <QuoteFooter
+            total={total}
+            belowFloor={belowFloor}
+            empty={empty}
+            onCreate={handleCreateOffer}
+          />
         </div>
       </div>
+
+      {/* Commit dialogs — reason-at-commit (if below floor), then confirmation */}
+      {reasonOpen && (
+        <CommitReasonDialog
+          onCancel={() => setReasonOpen(false)}
+          onCommitted={() => setReasonOpen(false)}
+        />
+      )}
+      <OfferSentDialog />
     </div>
+  )
+}
+
+// ── Tier B detail — three structured treatments, revealed on pill click ──
+const TIER_STATS = [
+  { value: '3 yrs', label: 'Relationship' },
+  { value: '4–6 wks', label: 'Order cadence' },
+  { value: '~$1.8M', label: 'Annual spend' },
+]
+
+const ORDER_HISTORY = [
+  { date: '21 May', product: 'HDPE', qty: 40_000, price: 76 },
+  { date: '7 May', product: 'PP', qty: 25_000, price: 70 },
+  { date: '2 Apr', product: 'HDPE', qty: 38_000, price: 71 },
+  { date: '14 Mar', product: 'PP', qty: 25_000, price: 68 },
+  { date: '6 Feb', product: 'HDPE', qty: 42_000, price: 69 },
+]
+
+const TIER_RATIONALE =
+  'Steady mid-volume repeat buyer — reliable 3yr cadence, moderate volume. ' +
+  'Not high enough volume or strategic dependency for A; more established than ' +
+  'transactional C accounts.'
+
+function TierPillButton({
+  tier,
+  open,
+  onClick,
+}: {
+  tier: string
+  open: boolean
+  onClick: () => void
+}) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        background: open || hover ? 'rgba(245,160,74,0.10)' : colors.appBg,
+        border: `1px solid ${open ? 'rgba(245,160,74,0.5)' : colors.border}`,
+        borderRadius: 999,
+        padding: '5px 9px 5px 11px',
+        fontSize: 11.5,
+        fontWeight: 600,
+        color: colors.textMuted,
+        whiteSpace: 'nowrap',
+        transition: 'background 120ms ease, border-color 120ms ease',
+      }}
+    >
+      Tier {tier}
+      <Icon
+        name="chevron-down"
+        size={13}
+        color={colors.textMuted}
+        style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 160ms ease' }}
+      />
+    </button>
+  )
+}
+
+function TierDetail({ tier }: { tier: string }) {
+  return (
+    <div
+      style={{
+        background: colors.appBg,
+        borderBottom: `1px solid ${colors.borderSoft}`,
+        padding: '15px 18px',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+      }}
+    >
+      {/* 1 — relationship summary as stat blocks (Vailent metric style) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+        {TIER_STATS.map((s) => (
+          <div
+            key={s.label}
+            style={{
+              background: colors.surface,
+              border: `1px solid ${colors.border}`,
+              borderRadius: 12,
+              padding: '11px 12px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span
+              style={{
+                fontSize: 19,
+                fontWeight: 700,
+                color: colors.text,
+                letterSpacing: '-0.01em',
+                lineHeight: 1,
+              }}
+            >
+              {s.value}
+            </span>
+            <span style={groupLabel}>{s.label}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* 2 — order history as an aligned table (climbing price scans vertically) */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <SectionLabel>Order history</SectionLabel>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead>
+            <tr>
+              <OhTh>Date</OhTh>
+              <OhTh>Product</OhTh>
+              <OhTh right>Quantity</OhTh>
+              <OhTh right>Price</OhTh>
+            </tr>
+          </thead>
+          <tbody>
+            {ORDER_HISTORY.map((o, i) => (
+              <tr key={i}>
+                <OhTd muted>{o.date}</OhTd>
+                <OhTd>{o.product}</OhTd>
+                <OhTd right>{lb(o.qty)}</OhTd>
+                <OhTd right>{cents(o.price)}</OhTd>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* 3 — why this tier */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+        <SectionLabel>Why Tier {tier}</SectionLabel>
+        <span style={{ fontSize: 12, color: colors.textMuted, lineHeight: 1.5 }}>
+          {TIER_RATIONALE}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function OhTh({ children, right }: { children: React.ReactNode; right?: boolean }) {
+  return (
+    <th
+      style={{
+        ...groupLabel,
+        fontSize: 9,
+        textAlign: right ? 'right' : 'left',
+        padding: '0 0 7px 0',
+        borderBottom: `1px solid ${colors.border}`,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {children}
+    </th>
+  )
+}
+
+function OhTd({
+  children,
+  right,
+  muted,
+}: {
+  children: React.ReactNode
+  right?: boolean
+  muted?: boolean
+}) {
+  return (
+    <td
+      style={{
+        fontSize: 12,
+        color: muted ? colors.textMuted : colors.text,
+        textAlign: right ? 'right' : 'left',
+        padding: '9px 0',
+        borderBottom: `1px solid ${colors.borderSoft}`,
+        whiteSpace: 'nowrap',
+        fontVariantNumeric: right ? 'tabular-nums' : undefined,
+      }}
+    >
+      {children}
+    </td>
   )
 }
 
@@ -396,23 +630,29 @@ function BatchStat({
   )
 }
 
+// Below floor is a CAUTION (still above cost, still profitable, just below the
+// margin policy) → amber. Red is reserved for genuinely severe: below cost basis.
+function breachTone(severe: boolean) {
+  return severe
+    ? { color: colors.alert, bg: 'rgba(229,84,75,0.08)', border: 'rgba(229,84,75,0.30)' }
+    : { color: colors.warning, bg: 'rgba(232,144,42,0.10)', border: 'rgba(232,144,42,0.32)' }
+}
+
 function LineCard({ line }: { line: QuoteLine }) {
   const { state, setState } = usePricebook()
   const p = productFor(state, line.productId)
   const total = lineTotal(line.rate, line.qty)
-  const [overriding, setOverriding] = useState(false)
 
-  const editable = line.productId === EDITABLE_PRODUCT
   const belowFloor = line.rate < p.floor
   const overridden = !!line.override
-  const blocking = belowFloor && !overridden // red, submission-blocking breach
+  const blocking = belowFloor && !overridden // submission-blocking breach
   const gap = p.floor - line.rate // ¢ below floor (positive when breached)
   const impact = (gap / 100) * line.qty // $ margin impact of the breach
 
-  // The AM never carries PD-side staleness — freshness is the PD's accountability.
-  // Resting lines read as current/neutral; only the AM's own pricing states show:
-  // blocking breach (red) > accountable override (amber) > otherwise current.
-  const accent = blocking ? colors.alert : overridden ? colors.warning : colors.success
+  // Amber for a below-floor caution; red only when below cost basis (severe).
+  const severe = blocking && grossMarginPct(line.rate, p.batchCost) < 0
+  const tone = breachTone(severe)
+  const [showProv, setShowProv] = useState(false)
 
   // Landing flash — when a price change for THIS product propagates in (build or
   // a PD floor update), pulse the card green so the eye catches it. Staleness-only
@@ -432,44 +672,65 @@ function LineCard({ line }: { line: QuoteLine }) {
 
   const flashAnim = flashing ? 'landingPulse 1200ms ease' : undefined
 
+  // Post-hoc "just updated" marker — appears AFTER a PD floor update lands on
+  // this line (justUpdated + price-change pulse), never on build. Pure info,
+  // no call-to-action: shows briefly, then fades. The provenance footer is the
+  // durable "set by … just now" trace once the marker recedes.
+  const [marker, setMarker] = useState<'shown' | 'fading' | null>(null)
+  useEffect(() => {
+    if (
+      state.pulse > 0 &&
+      state.pulseProductId === line.productId &&
+      state.pulseTone === 'current' &&
+      p.justUpdated
+    ) {
+      setMarker('shown')
+      const tFade = setTimeout(() => setMarker('fading'), 3500)
+      const tGone = setTimeout(() => setMarker(null), 4300)
+      return () => {
+        clearTimeout(tFade)
+        clearTimeout(tGone)
+      }
+    }
+  }, [state.pulse]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const setRate = (rate: number) =>
     setState((prev) => setLineRate(prev, line.productId, Math.max(0, rate)))
 
   return (
     <div
       style={{
-        position: 'relative',
         background: colors.surface,
-        border: `1px solid ${blocking ? 'rgba(229,84,75,0.45)' : colors.border}`,
+        border: `1px solid ${colors.border}`,
         borderRadius: radius.card,
-        padding: '15px 16px 14px 19px',
-        overflow: 'hidden',
+        padding: '15px 17px 14px',
         animation: flashAnim,
-        transition: 'border-color 160ms ease',
       }}
     >
-      <span
+      {/* top row: product + producer (no staleness chip — PD owns freshness).
+          The transient "just updated" marker lands here on propagation, then fades. */}
+      <div
         style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          bottom: 0,
-          width: 3,
-          background: accent,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          minHeight: 24,
         }}
-      />
-
-      {/* top row: product + producer (no staleness chip — PD owns freshness) */}
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-        <span style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>
-          {p.product}
-        </span>
-        <span style={{ fontSize: 12.5, color: colors.textMuted }}>
-          {p.producer}
-        </span>
+      >
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <span style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>
+            {p.product}
+          </span>
+          <span style={{ fontSize: 12.5, color: colors.textMuted }}>
+            {p.producer}
+          </span>
+        </div>
+        {marker && <UpdatedMarker setBy={p.setBy} fading={marker === 'fading'} />}
       </div>
 
-      {/* stats: qty · rate (editable) · line total */}
+      {/* stats: quantity · rate · line total — labels aligned across the top,
+          values centered on one common baseline band (the stepper matches it). */}
       <div
         style={{
           display: 'flex',
@@ -480,18 +741,28 @@ function LineCard({ line }: { line: QuoteLine }) {
         }}
       >
         <div style={{ display: 'flex', gap: 28, alignItems: 'flex-start' }}>
-          <Field label="Quantity" value={lb(line.qty)} size={17} />
+          <ValueCell label="Quantity">
+            <span style={{ fontSize: 17, fontWeight: 700, color: colors.text, lineHeight: 1 }}>
+              {lb(line.qty)}
+            </span>
+          </ValueCell>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {editable ? (
-              <RateStepper rate={line.rate} onChange={setRate} breach={blocking} />
-            ) : (
-              <Field label="Rate" value={centsRate(line.rate)} size={20} />
-            )}
-            <MarginChip rate={line.rate} cost={p.batchCost} breach={blocking} />
+            {/* every line's rate is editable — negotiating ¢/lb is the AM's job */}
+            <RateStepper
+              rate={line.rate}
+              onChange={setRate}
+              breach={blocking}
+              color={tone.color}
+            />
+            <MarginChip
+              rate={line.rate}
+              cost={p.batchCost}
+              breach={blocking}
+              color={tone.color}
+            />
           </div>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-end' }}>
-          <SectionLabel>Line Total</SectionLabel>
+        <ValueCell label="Line Total" align="flex-end">
           <span
             style={{
               fontSize: 26,
@@ -503,243 +774,138 @@ function LineCard({ line }: { line: QuoteLine }) {
           >
             {money(total)}
           </span>
-        </div>
+        </ValueCell>
       </div>
 
-      {/* context: floor · last paid */}
+      {/* prominent support — the decision-relevant anchors the AM reasons off */}
       <div
         style={{
           marginTop: 14,
-          fontSize: 12,
+          fontSize: 13,
           color: colors.textMuted,
           display: 'flex',
-          gap: 14,
+          gap: 16,
         }}
       >
         <span>
-          Floor <strong style={{ color: colors.text, fontWeight: 600 }}>{cents(p.floor)}</strong>
+          Floor{' '}
+          <strong style={{ color: colors.text, fontWeight: 700, fontSize: 14 }}>
+            {cents(p.floor)}
+          </strong>
         </span>
         <span style={{ color: colors.border }}>·</span>
         <span>
           Last paid{' '}
-          <strong style={{ color: colors.text, fontWeight: 600 }}>{cents(p.lastPaid)}</strong>
+          <strong style={{ color: colors.text, fontWeight: 700, fontSize: 14 }}>
+            {cents(p.lastPaid)}
+          </strong>
         </span>
       </div>
 
-      {/* below-floor states: blocking breach → override form → overridden flag */}
-      {blocking && !overriding && (
-        <BreachPanel gap={gap} impact={impact} onOverride={() => setOverriding(true)} />
-      )}
-      {blocking && overriding && (
-        <OverrideForm
-          onKeep={() => setOverriding(false)}
-          onSubmit={(reason) => {
-            setState((prev) => submitOverride(prev, line.productId, reason))
-            setOverriding(false)
-          }}
-        />
-      )}
+      {/* below-floor feedback — pure, nothing recorded until "Create offer".
+          After commit-with-override the line carries the logged-override flag. */}
+      {blocking && <BreachPanel gap={gap} impact={impact} tone={tone} />}
       {overridden && (
         <OverriddenFlag gap={gap} impact={impact} reason={line.override!.reason} />
       )}
 
-      {/* provenance footer (spec §1.3(b)) */}
+      {/* provenance — least decision-relevant; tucked behind a click, quietest */}
       <div
         style={{
           marginTop: 12,
-          paddingTop: 11,
+          paddingTop: 10,
           borderTop: `1px solid ${colors.borderSoft}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 6,
         }}
       >
-        <Icon name="source" size={13} color={colors.textMuted} />
-        <span style={{ fontSize: 11.5, color: colors.textMuted }}>
-          set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch{' '}
-          {p.batchRef}
-        </span>
+        <button
+          onClick={() => setShowProv((v) => !v)}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            background: 'transparent',
+            padding: 0,
+            fontSize: 10.5,
+            fontWeight: 500,
+            color: colors.textMuted,
+            opacity: 0.8,
+          }}
+        >
+          <Icon name="source" size={11} color={colors.textMuted} />
+          Source
+          <Icon
+            name="chevron-down"
+            size={11}
+            color={colors.textMuted}
+            style={{ transform: showProv ? 'rotate(180deg)' : 'none', transition: 'transform 150ms ease' }}
+          />
+        </button>
+        {showProv && (
+          <div style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 5 }}>
+            set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch{' '}
+            {p.batchRef}
+          </div>
+        )}
       </div>
     </div>
   )
 }
 
+// Transient, post-hoc, no-CTA marker. Soft green (an update landed, not a
+// warning); fades out after a few seconds, leaving the provenance footer.
+function UpdatedMarker({ setBy, fading }: { setBy: string; fading: boolean }) {
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        background: 'rgba(46,158,91,0.10)',
+        color: colors.success,
+        border: '1px solid rgba(46,158,91,0.22)',
+        borderRadius: 999,
+        padding: '3px 9px',
+        fontSize: 11,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+        opacity: fading ? 0 : 1,
+        transform: fading ? 'translateY(-3px)' : 'none',
+        transition: 'opacity 750ms ease, transform 750ms ease',
+      }}
+    >
+      <Icon name="refresh" size={12} color={colors.success} strokeWidth={1.8} />
+      Updated by {setBy} · just now
+    </span>
+  )
+}
+
+// Below-floor breach feedback — pure, live, NON-blocking. Nothing is recorded
+// here; pulling the rate back above floor leaves no trace. The accountable
+// override (reason + audit entry) is captured later, at "Create offer".
+// A light caution LINE, not a filled block — amber text + icon on no background.
+// One clean line, a single separator. Non-blocking; nothing recorded until commit.
 function BreachPanel({
   gap,
   impact,
-  onOverride,
+  tone,
 }: {
   gap: number
   impact: number
-  onOverride: () => void
+  tone: { color: string; bg: string; border: string }
 }) {
   return (
-    <div
-      style={{
-        marginTop: 13,
-        background: 'rgba(229,84,75,0.09)',
-        border: `1px solid rgba(229,84,75,0.32)`,
-        borderRadius: 10,
-        padding: '11px 12px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 9,
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <Icon name="alert" size={15} color={colors.alert} strokeWidth={1.8} />
-        <span style={{ fontSize: 13, fontWeight: 700, color: colors.alert }}>
-          Below floor
-        </span>
-        <span style={{ fontSize: 12.5, color: colors.text }}>
-          {gap}¢ below floor · <strong style={{ fontWeight: 700 }}>−{money(impact)}</strong>{' '}
-          margin impact
-        </span>
-      </div>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          flexWrap: 'wrap',
-        }}
-      >
-        <span style={{ fontSize: 12, color: colors.textMuted }}>
-          Submission blocked by default.
-        </span>
-        <OverrideButton onClick={onOverride} />
-      </div>
+    <div style={{ marginTop: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
+      <Icon name="alert" size={14} color={tone.color} strokeWidth={1.8} />
+      <span style={{ fontSize: 12.5, fontWeight: 600, color: tone.color }}>
+        Below floor — {gap}¢ under · −{money(impact)} margin
+      </span>
     </div>
   )
 }
 
-function OverrideButton({ onClick }: { onClick: () => void }) {
-  const [hover, setHover] = useState(false)
-  return (
-    <button
-      onClick={onClick}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{
-        fontSize: 12.5,
-        fontWeight: 600,
-        color: colors.alert,
-        background: hover ? 'rgba(229,84,75,0.08)' : colors.surface,
-        border: `1px solid rgba(229,84,75,0.45)`,
-        borderRadius: radius.field,
-        padding: '6px 12px',
-        transition: 'background 120ms ease',
-      }}
-    >
-      Override with reason
-    </button>
-  )
-}
-
-const REASON_PRESETS = [
-  'Strategic account retention',
-  'Match competitor quote',
-  'Volume commitment',
-  'Annual contract alignment',
-]
-
-// Override-with-reason form — echoes Vailent's "Apply / Keep as-is" pattern.
-function OverrideForm({
-  onSubmit,
-  onKeep,
-}: {
-  onSubmit: (reason: string) => void
-  onKeep: () => void
-}) {
-  const [reason, setReason] = useState('')
-  const trimmed = reason.trim()
-
-  return (
-    <div
-      style={{
-        marginTop: 13,
-        background: colors.surface,
-        border: `1px solid rgba(229,84,75,0.32)`,
-        borderRadius: 10,
-        padding: '12px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 11,
-      }}
-    >
-      <SectionLabel>Override floor · select a reason</SectionLabel>
-
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7 }}>
-        {REASON_PRESETS.map((preset) => {
-          const selected = reason === preset
-          return (
-            <button
-              key={preset}
-              onClick={() => setReason(preset)}
-              style={{
-                fontSize: 12,
-                fontWeight: 600,
-                color: selected ? colors.text : colors.textMuted,
-                background: selected ? 'rgba(245,160,74,0.12)' : colors.appBg,
-                border: `1px solid ${selected ? 'rgba(245,160,74,0.5)' : colors.border}`,
-                borderRadius: 999,
-                padding: '6px 11px',
-                transition: 'background 120ms ease, border-color 120ms ease',
-              }}
-            >
-              {preset}
-            </button>
-          )
-        })}
-      </div>
-
-      <input
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="…or type a custom reason"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && trimmed) onSubmit(trimmed)
-          if (e.key === 'Escape') onKeep()
-        }}
-        style={{
-          width: '100%',
-          border: `1px solid ${colors.border}`,
-          borderRadius: radius.field,
-          background: colors.appBg,
-          padding: '9px 11px',
-          fontSize: 13,
-          color: colors.text,
-          outline: 'none',
-        }}
-      />
-
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <PrimaryButton disabled={!trimmed} onClick={() => trimmed && onSubmit(trimmed)}>
-          Submit override
-        </PrimaryButton>
-        <button
-          onClick={onKeep}
-          style={{
-            fontSize: 13,
-            fontWeight: 600,
-            color: colors.text,
-            background: colors.surface,
-            border: `1px solid ${colors.border}`,
-            borderRadius: radius.field,
-            padding: '8px 14px',
-          }}
-        >
-          Keep as-is
-        </button>
-        <span style={{ fontSize: 11.5, color: colors.textMuted, marginLeft: 'auto' }}>
-          Accountable, not silent — this lands on the PD&apos;s desk
-        </span>
-      </div>
-    </div>
-  )
-}
-
-// Accepted-but-flagged state — no longer a blocking error; reason travels on it.
+// Accepted-but-flagged state — set once a below-floor offer is committed with a
+// reason; the override travels on the line.
 function OverriddenFlag({
   gap,
   impact,
@@ -780,17 +946,19 @@ function OverriddenFlag({
 
 function QuoteFooter({
   total,
-  blocked,
+  belowFloor,
   empty,
+  onCreate,
 }: {
   total: number
-  blocked: boolean
+  belowFloor: boolean
   empty: boolean
+  onCreate: () => void
 }) {
   const helper = empty
     ? 'Add a product to begin'
-    : blocked
-      ? 'A line is below floor — override required to create offer'
+    : belowFloor
+      ? 'A line is below floor — Create offer will require a reason'
       : 'Ready to create offer'
 
   return (
@@ -842,12 +1010,12 @@ function QuoteFooter({
           style={{
             fontSize: 12,
             fontWeight: 500,
-            color: blocked ? colors.alert : colors.textMuted,
+            color: belowFloor ? colors.alert : colors.textMuted,
           }}
         >
           {helper}
         </span>
-        <CreateOfferButton disabled={blocked || empty} />
+        <CreateOfferButton disabled={empty} onClick={onCreate} />
       </div>
     </div>
   )
@@ -885,11 +1053,18 @@ function PrimaryButton({
   )
 }
 
-function CreateOfferButton({ disabled }: { disabled: boolean }) {
+function CreateOfferButton({
+  disabled,
+  onClick,
+}: {
+  disabled: boolean
+  onClick: () => void
+}) {
   const [hover, setHover] = useState(false)
   return (
     <button
       disabled={disabled}
+      onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{
@@ -908,51 +1083,75 @@ function CreateOfferButton({ disabled }: { disabled: boolean }) {
   )
 }
 
-// Editable rate — stepper + direct entry. Lets the AM walk the price down and
-// watch the consequences land live.
+// Editable rate — stepper + direct entry, in ¢/lb (never $/tonne). Supports
+// fractional cents (e.g. 67.5). A local text buffer lets the AM type a decimal
+// point without it being clobbered by the round-tripped numeric value; it
+// re-syncs only when the rate changes from outside (PD update, reset).
 function RateStepper({
   rate,
   onChange,
   breach,
+  color,
 }: {
   rate: number
   onChange: (rate: number) => void
   breach: boolean
+  color: string
 }) {
+  const [text, setText] = useState(String(rate))
+
+  // Resync from external rate changes, but don't stomp an in-progress entry
+  // (e.g. "67." parses to 67 — same value, leave the buffer alone).
+  useEffect(() => {
+    if (parseFloat(text) !== rate) setText(String(rate))
+  }, [rate]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commit = (raw: string) => {
+    // keep digits + a single decimal point, max one decimal place
+    let cleaned = raw.replace(/[^0-9.]/g, '')
+    const dot = cleaned.indexOf('.')
+    if (dot !== -1) {
+      cleaned = cleaned.slice(0, dot + 1) + cleaned.slice(dot + 1).replace(/\./g, '').slice(0, 1)
+    }
+    setText(cleaned)
+    const n = parseFloat(cleaned)
+    if (!Number.isNaN(n)) onChange(n)
+  }
+
+  // Round to 1 decimal to avoid float dust when stepping.
+  const step = (delta: number) => onChange(Math.round((rate + delta) * 10) / 10)
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <SectionLabel>Rate</SectionLabel>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <StepButton label="−" onClick={() => onChange(rate - 1)} />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 5, height: 34 }}>
+        <StepButton label="−" onClick={() => step(-1)} />
         <div
           style={{
             display: 'flex',
-            alignItems: 'baseline',
+            alignItems: 'center',
             gap: 1,
-            border: `1px solid ${breach ? 'rgba(229,84,75,0.45)' : colors.border}`,
+            border: `1px solid ${breach ? color : colors.border}`,
             borderRadius: radius.field,
             background: colors.surface,
             padding: '0 8px',
-            height: 38,
+            height: 34,
             width: 92,
             transition: 'border-color 140ms ease',
           }}
         >
           <input
-            value={String(rate)}
-            onChange={(e) => {
-              const next = parseFloat(e.target.value.replace(/[^0-9.]/g, ''))
-              if (!Number.isNaN(next)) onChange(next)
-            }}
+            value={text}
+            onChange={(e) => commit(e.target.value)}
             inputMode="decimal"
             style={{
-              width: 34,
+              width: 36,
               border: 'none',
               outline: 'none',
               background: 'transparent',
-              fontSize: 20,
+              fontSize: 19,
               fontWeight: 700,
-              color: breach ? colors.alert : colors.text,
+              color: breach ? color : colors.text,
               letterSpacing: '-0.01em',
             }}
           />
@@ -967,7 +1166,7 @@ function RateStepper({
             ¢/lb
           </span>
         </div>
-        <StepButton label="+" onClick={() => onChange(rate + 1)} />
+        <StepButton label="+" onClick={() => step(1)} />
       </div>
     </div>
   )
@@ -981,13 +1180,13 @@ function StepButton({ label, onClick }: { label: string; onClick: () => void }) 
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       style={{
-        width: 30,
-        height: 38,
+        width: 28,
+        height: 34,
         borderRadius: radius.field,
         border: `1px solid ${colors.border}`,
         background: hover ? colors.appBg : colors.surface,
         color: colors.text,
-        fontSize: 18,
+        fontSize: 17,
         fontWeight: 600,
         lineHeight: 1,
         display: 'flex',
@@ -1003,68 +1202,62 @@ function StepButton({ label, onClick }: { label: string; onClick: () => void }) 
 
 // Live gross-margin chip — recalculates whenever the rate changes. Calm green
 // while at/above floor; turns red the moment the rate breaches floor (Beat 3).
+// Margin is quiet support text, not a hero. A whisper of grey on healthy lines;
+// only turns red when the line is below floor (a real problem).
 function MarginChip({
   rate,
   cost,
   breach,
+  color,
 }: {
   rate: number
   cost: number
   breach: boolean
+  color: string
 }) {
   const margin = grossMarginPct(rate, cost)
-  const danger = breach || margin < 0
-  const color = danger ? colors.alert : colors.success
-  const bg = danger ? 'rgba(229,84,75,0.12)' : 'rgba(46,158,91,0.12)'
   const pct = Math.round(margin)
 
   return (
     <span
       style={{
-        alignSelf: 'flex-start',
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: 5,
-        background: bg,
-        color,
-        borderRadius: 999,
-        padding: '3px 9px',
         fontSize: 11.5,
-        fontWeight: 600,
-        lineHeight: 1,
+        fontWeight: breach ? 600 : 500,
+        color: breach ? color : colors.textMuted,
         whiteSpace: 'nowrap',
       }}
     >
-      <span style={{ width: 5, height: 5, borderRadius: 999, background: color }} />
-      Margin {pct < 0 ? '' : '~'}
-      {pct}%
+      {pct}% margin
     </span>
   )
 }
 
-function Field({
+// Common value band — label on top, value vertically centered in a fixed-height
+// band so Quantity / Rate / Line Total line up across the row (the stepper is
+// sized to the same band height).
+const VALUE_BAND = 34
+function ValueCell({
   label,
-  value,
-  size,
+  align = 'flex-start',
+  children,
 }: {
   label: string
-  value: string
-  size: number
+  align?: 'flex-start' | 'flex-end'
+  children: React.ReactNode
 }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: align }}>
       <SectionLabel>{label}</SectionLabel>
-      <span
+      <div
         style={{
-          fontSize: size,
-          fontWeight: 700,
-          color: colors.text,
-          letterSpacing: '-0.01em',
-          lineHeight: 1,
+          height: VALUE_BAND,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: align,
         }}
       >
-        {value}
-      </span>
+        {children}
+      </div>
     </div>
   )
 }
