@@ -6,6 +6,8 @@ import { cents } from '../data/format'
 import { Sparkline } from '../components/Sparkline'
 import { Icon } from '../components/Icon'
 import { SectionLabel } from '../components/primitives'
+import { PRICE_HISTORY } from '../data/priceHistory'
+import { PriceHistoryChart } from '../components/PriceHistoryChart'
 
 // AM landing surface — a market/price reference grid the AM lands on before
 // building a quote. Spreadsheet-familiar (filter, scan, look up), reading from
@@ -105,8 +107,8 @@ function PriceTable({ products }: { products: ProductFloor[] }) {
             <Th>Batch</Th>
             <Th right>Floor</Th>
             <Th right>Recommended</Th>
-            <Th right>Last Paid</Th>
-            <Th right>Trend</Th>
+            <Th right>Recent</Th>
+            <Th right>90d Δ</Th>
             <Th>Updated</Th>
             <Th />
           </tr>
@@ -115,7 +117,7 @@ function PriceTable({ products }: { products: ProductFloor[] }) {
           {products.length === 0 ? (
             <tr>
               <td colSpan={10} style={{ padding: '18px 0', textAlign: 'center', fontSize: 12.5, color: colors.textMuted }}>
-                No products match the filter — clear it to see all.
+                No products match the filter. Clear it to see all.
               </td>
             </tr>
           ) : (
@@ -207,9 +209,11 @@ function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
         <td style={{ ...td, color: colors.textMuted, fontSize: 11.5 }}>{p.batchRef}</td>
         <td style={{ ...num, color: colors.textMuted }}>{cents(p.floor)}</td>
         <td style={{ ...num, fontWeight: 700 }}>{cents(p.recommended)}</td>
-        <td style={num}>{cents(p.lastPaid)}</td>
         <td style={{ ...td, textAlign: 'right' }}>
           <TrendCell trend={p.trend} />
+        </td>
+        <td style={{ ...num }}>
+          <Delta90 id={p.id} />
         </td>
         <td style={{ ...td, fontSize: 11.5 }}>
           {marker ? (
@@ -273,8 +277,22 @@ function UpdatedMarker({ setBy, fading }: { setBy: string; fading: boolean }) {
   )
 }
 
+// Longer-window (~90-day) price movement — quiet glance cue, distinct from the
+// short-term "Recent" feedstock sparkline.
+function Delta90({ id }: { id: string }) {
+  const h = PRICE_HISTORY[id]
+  if (!h) return <span style={{ color: colors.textMuted }}>-</span>
+  const down = h.delta90.cents < 0
+  const color = down ? colors.alert : h.delta90.cents > 0 ? colors.success : colors.textMuted
+  return (
+    <span style={{ fontSize: 11.5, fontWeight: 600, color, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+      {down ? '▼' : h.delta90.cents > 0 ? '▲' : '·'} {Math.abs(h.delta90.cents)}¢
+    </span>
+  )
+}
+
 function TrendCell({ trend }: { trend?: { series: number[]; deltaPct: number } }) {
-  if (!trend) return <span style={{ color: colors.textMuted }}>—</span>
+  if (!trend) return <span style={{ color: colors.textMuted }}>-</span>
   const down = trend.deltaPct < 0
   const color = down ? colors.alert : colors.success
   return (
@@ -295,38 +313,26 @@ function TrendCell({ trend }: { trend?: { series: number[]; deltaPct: number } }
   )
 }
 
-// Depth on demand — recent price points + provenance, consistent with the PD
-// portfolio's row-expand pattern. Numbers don't float without context.
+// Depth on demand — full historical price chart (recommended vs sold) +
+// provenance, consistent with the PD portfolio's row-expand pattern.
 function PriceDetail({ p }: { p: ProductFloor }) {
-  const down = (p.trend?.deltaPct ?? 0) < 0
-  const color = down ? colors.alert : colors.success
-  const series = p.trend?.series ?? []
-  const hi = series.length ? Math.max(...series) : null
-  const lo = series.length ? Math.min(...series) : null
-
+  const history = PRICE_HISTORY[p.id]
   return (
-    <div style={{ display: 'flex', gap: 22, alignItems: 'flex-start', flexWrap: 'wrap' }}>
-      {p.trend && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-          <SectionLabel>Recent trend</SectionLabel>
-          <Sparkline data={p.trend.series} width={200} height={56} color={color} strokeWidth={2} />
-          <span style={{ fontSize: 11.5, color: colors.textMuted }}>
-            {hi != null && lo != null ? `Range ${cents(lo)}–${cents(hi)} · ` : ''}
-            <span style={{ color, fontWeight: 600 }}>
-              {down ? '▼' : '▲'} {Math.abs(p.trend.deltaPct).toFixed(1)}%
-            </span>{' '}
-            recent
-          </span>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 4 }}>
+      {history && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <SectionLabel>Price history · recommended vs sold</SectionLabel>
+          <PriceHistoryChart history={history} />
         </div>
       )}
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 9, minWidth: 240 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <SectionLabel>Source</SectionLabel>
         <SourceLine icon="source" label="Floor & recommended">
           set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch {p.batchRef}
         </SourceLine>
         <SourceLine icon="signal" label="Trend">
-          feedstock-driven — {p.feedstock} (FRED, daily)
+          feedstock-driven · {p.feedstock} (FRED, daily)
         </SourceLine>
       </div>
     </div>

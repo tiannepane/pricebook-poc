@@ -88,12 +88,12 @@ export function CommitReasonDialog({
         <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
           <Icon name="alert" size={18} color={colors.warning} strokeWidth={1.8} />
           <span style={{ fontSize: 16, fontWeight: 700, color: colors.text }}>
-            Below-floor offer — reason required
+            Below-floor offer · reason required
           </span>
         </div>
         <span style={{ fontSize: 12.5, color: colors.textMuted, lineHeight: 1.45 }}>
           This offer prices a line below floor. Supplying a reason files an
-          accountable override — it goes on the record before the offer sends.
+          accountable override; it goes on the record before the offer sends.
         </span>
 
         {/* the breach(es) being committed */}

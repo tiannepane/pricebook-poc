@@ -6,6 +6,8 @@ import {
   setLineRate,
   createOffer,
   addQuoteLine,
+  removeQuoteLine,
+  clearQuote,
   catalogGroups,
   type QuoteLine,
   type CatalogGroup,
@@ -42,6 +44,11 @@ export function AMPane({
   const belowFloor = quote.lines.some(
     (ln) => ln.rate < productFor(state, ln.productId).floor,
   )
+
+  const handleCancel = () => {
+    setState((prev) => clearQuote(prev))
+    onBack?.() // back to the reference surface
+  }
 
   const handleCreateOffer = () => {
     if (belowFloor) {
@@ -145,7 +152,7 @@ export function AMPane({
                   color: colors.textMuted,
                 }}
               >
-                No line items yet — add a product to begin building the quote.
+                No line items yet. Add a product to begin building the quote.
               </div>
             )}
             {quote.lines.map((ln) => (
@@ -160,6 +167,7 @@ export function AMPane({
             belowFloor={belowFloor}
             empty={empty}
             onCreate={handleCreateOffer}
+            onCancel={handleCancel}
           />
         </div>
       </div>
@@ -504,7 +512,7 @@ function AddLine() {
       {step === 'batch' && group && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <span style={{ fontSize: 12, color: colors.textMuted }}>
-            Same polymer, different producer batches — each carries its own cost
+            Same polymer, different producer batches; each carries its own cost
             basis, so each sets a different floor.
           </span>
           {group.batches.map((b) => (
@@ -778,6 +786,9 @@ function LineCard({ line }: { line: QuoteLine }) {
             {money(total)}
           </span>
         </div>
+
+        {/* remove this product from the quote */}
+        <RemoveLineButton onClick={() => setState((prev) => removeQuoteLine(prev, line.productId))} />
       </div>
 
       {showProv && (
@@ -792,6 +803,37 @@ function LineCard({ line }: { line: QuoteLine }) {
         <OverriddenFlag gap={gap} impact={impact} reason={line.override!.reason} />
       )}
     </div>
+  )
+}
+
+// Quiet remove control — takes a product off the quote.
+function RemoveLineButton({ onClick }: { onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      title="Remove from quote"
+      style={{
+        flexShrink: 0,
+        alignSelf: 'center',
+        width: 26,
+        height: 26,
+        borderRadius: radius.field,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: hover ? 'rgba(229,84,75,0.10)' : 'transparent',
+        border: `1px solid ${hover ? 'rgba(229,84,75,0.30)' : colors.border}`,
+        color: hover ? colors.alert : colors.textMuted,
+        fontSize: 15,
+        lineHeight: 1,
+        transition: 'background 120ms ease, border-color 120ms ease, color 120ms ease',
+      }}
+    >
+      ×
+    </button>
   )
 }
 
@@ -842,7 +884,7 @@ function BreachPanel({
     <div style={{ marginTop: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
       <Icon name="alert" size={14} color={tone.color} strokeWidth={1.8} />
       <span style={{ fontSize: 12.5, fontWeight: 600, color: tone.color }}>
-        Below floor — {gap}¢ under · −{money(impact)} margin
+        Below floor · {gap}¢ under · −{money(impact)} margin
       </span>
     </div>
   )
@@ -893,16 +935,18 @@ function QuoteFooter({
   belowFloor,
   empty,
   onCreate,
+  onCancel,
 }: {
   total: number
   belowFloor: boolean
   empty: boolean
   onCreate: () => void
+  onCancel: () => void
 }) {
   const helper = empty
     ? 'Add a product to begin'
     : belowFloor
-      ? 'A line is below floor — Create offer will require a reason'
+      ? 'A line is below floor. Create offer will require a reason'
       : 'Ready to create offer'
 
   return (
@@ -959,9 +1003,36 @@ function QuoteFooter({
         >
           {helper}
         </span>
-        <CreateOfferButton disabled={empty} onClick={onCreate} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <CancelQuoteButton onClick={onCancel} />
+          <CreateOfferButton disabled={empty} onClick={onCreate} />
+        </div>
       </div>
     </div>
+  )
+}
+
+function CancelQuoteButton({ onClick }: { onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        fontSize: 13,
+        fontWeight: 600,
+        color: colors.textMuted,
+        background: hover ? colors.surface : 'transparent',
+        border: `1px solid ${colors.border}`,
+        borderRadius: radius.field,
+        height: 38,
+        padding: '0 14px',
+        transition: 'background 120ms ease',
+      }}
+    >
+      Cancel quote
+    </button>
   )
 }
 

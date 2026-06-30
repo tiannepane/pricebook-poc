@@ -169,7 +169,7 @@ const initialState: AppState = {
       setDate: '2026-06-06', // → "19 days ago" → STALE / amber
       setBy: 'David Okafor',
       batchRef: 'MP-PP-1187',
-      rationale: 'Set 6 Jun, pre-crude-correction — review',
+      rationale: 'Set 6 Jun, pre-crude-correction · review',
       feedstock: 'WTI crude (via propylene)',
       status: 'stale',
       pdPortfolio: true,
@@ -252,7 +252,7 @@ const initialState: AppState = {
       floor: 68,
       quoted: 67,
       impact: 'minor',
-      reason: 'Volume commitment — 80k lb',
+      reason: 'Volume commitment · 80k lb',
       tone: 'defensible',
     },
     {
@@ -434,6 +434,22 @@ export function catalogGroups(state: AppState): CatalogGroup[] {
   return groups
 }
 
+// Remove a single line from the quote.
+export function removeQuoteLine(prev: AppState, productId: string): AppState {
+  return {
+    ...prev,
+    quote: {
+      ...prev.quote,
+      lines: prev.quote.lines.filter((l) => l.productId !== productId),
+    },
+  }
+}
+
+// Cancel the quote — empty the lines and clear any pending offer.
+export function clearQuote(prev: AppState): AppState {
+  return { ...prev, quote: { ...prev.quote, lines: [] }, offer: null }
+}
+
 // ── Beat 3 — AM edits a quote line's rate ────────────────────────────────
 // Sets the chosen rate on a line. Margin / line total / quote total all derive
 // from this, so they recompute live. The rate is free to fall below floor —
@@ -533,7 +549,7 @@ export function confirmCurrent(prev: AppState, productId: string): AppState {
             justUpdated: true,
             setDate: TODAY_ISO,
             setBy: 'Maya Chen',
-            rationale: 'Reviewed — floor confirmed current',
+            rationale: 'Reviewed · floor confirmed current',
             intelNote: undefined,
             intelBy: undefined,
             intelDate: undefined,

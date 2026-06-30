@@ -35,10 +35,10 @@ export const CUSTOMERS: Customer[] = [
     lastOrder: '21 May 2026',
     status: 'Active',
     tierRationale:
-      'Steady mid-volume repeat buyer — reliable 3-yr cadence, moderate volume. Not high enough volume or strategic dependency for A; more established than transactional C accounts.',
+      'Steady mid-volume repeat buyer with reliable 3-yr cadence and moderate volume. Not high enough volume or strategic dependency for A; more established than transactional C accounts.',
     annualSpend: '~$1.8M',
     cadence: '4–6 wks',
-    read: 'Steady 3-year account — reliable repeat buyer, price-aware.',
+    read: 'Steady 3-year account, reliable repeat buyer, price-aware.',
     orderHistory: [
       { date: '21 May 2026', product: 'HDPE', qty: 40_000, price: 76 },
       { date: '7 May 2026', product: 'PP', qty: 25_000, price: 70 },
@@ -57,10 +57,10 @@ export const CUSTOMERS: Customer[] = [
     lastOrder: '20 Jun 2026',
     status: 'Active',
     tierRationale:
-      'Strategic account — high volume, multi-year, meaningful supply dependency. A-tier; retention is the priority and defensible discounts are expected.',
+      'Strategic account: high volume, multi-year, meaningful supply dependency. A-tier; retention is the priority and defensible discounts are expected.',
     annualSpend: '~$4.2M',
     cadence: '1–2 wks',
-    read: 'Strategic, high-volume anchor — long-term, protect retention.',
+    read: 'Strategic, high-volume anchor. Long-term, protect retention.',
     orderHistory: [
       { date: '20 Jun 2026', product: 'PP', qty: 60_000, price: 73 },
       { date: '9 Jun 2026', product: 'PP', qty: 55_000, price: 72 },
@@ -78,10 +78,10 @@ export const CUSTOMERS: Customer[] = [
     lastOrder: '24 Jun 2026',
     status: 'At risk',
     tierRationale:
-      'Transactional, price-driven account — shops competitors, low loyalty, repeated below-floor pushes. C-tier; watch margin leakage.',
+      'Transactional, price-driven account: shops competitors, low loyalty, repeated below-floor pushes. C-tier; watch margin leakage.',
     annualSpend: '~$0.6M',
     cadence: '2–3 wks',
-    read: 'Price-shopper — frequent discount pressure, thin loyalty.',
+    read: 'Price-shopper. Frequent discount pressure, thin loyalty.',
     orderHistory: [
       { date: '24 Jun 2026', product: 'HDPE', qty: 20_000, price: 64 },
       { date: '23 Jun 2026', product: 'HDPE', qty: 18_000, price: 65 },
@@ -102,7 +102,7 @@ export const CUSTOMERS: Customer[] = [
       'Mid-volume repeat buyer with steady cadence; volume commitments are common and defensible. Solid B-tier.',
     annualSpend: '~$1.4M',
     cadence: '4–6 wks',
-    read: 'Reliable mid-volume — volume-commitment buyer.',
+    read: 'Reliable mid-volume, volume-commitment buyer.',
     orderHistory: [
       { date: '14 Jun 2026', product: 'HDPE', qty: 80_000, price: 67 },
       { date: '20 May 2026', product: 'HDPE', qty: 45_000, price: 74 },
@@ -122,7 +122,7 @@ export const CUSTOMERS: Customer[] = [
       'Newer but consistent annual-contract buyer; history still building. B-tier on contract alignment.',
     annualSpend: '~$1.1M',
     cadence: '5–7 wks',
-    read: 'Contract-aligned — annual buyer, relationship growing.',
+    read: 'Contract-aligned annual buyer, relationship growing.',
     orderHistory: [
       { date: '9 Jun 2026', product: 'PP', qty: 25_000, price: 63 },
       { date: '1 May 2026', product: 'PP', qty: 28_000, price: 69 },
@@ -133,16 +133,16 @@ export const CUSTOMERS: Customer[] = [
     id: 'harbor',
     name: 'Harbor Plastics',
     tier: 'C',
-    compliance: { ok: false, label: 'Pending verification', credit: 'Under review', verifiedOn: '—' },
+    compliance: { ok: false, label: 'Pending verification', credit: 'Under review', verifiedOn: 'Not yet' },
     orders: 2,
     tenure: '1 mo',
     lastOrder: '18 Jun 2026',
     status: 'New',
     tierRationale:
-      'New account — limited history. Provisional C-tier until cadence and volume establish.',
-    annualSpend: '—',
+      'New account, limited history. Provisional C-tier until cadence and volume establish.',
+    annualSpend: 'n/a',
     cadence: 'new',
-    read: 'New account — limited history, compliance pending.',
+    read: 'New account, limited history, compliance pending.',
     orderHistory: [
       { date: '18 Jun 2026', product: 'HDPE', qty: 12_000, price: 78 },
       { date: '3 Jun 2026', product: 'PP', qty: 10_000, price: 72 },

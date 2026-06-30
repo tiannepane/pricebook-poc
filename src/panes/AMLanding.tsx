@@ -15,7 +15,7 @@ export function AMLanding({ onBuildQuote }: { onBuildQuote: () => void }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 40 }}>
         <div style={{ display: 'flex', gap: 20 }}>
           <TabButton active={tab === 'market'} onClick={() => setTab('market')}>
             Market
@@ -24,9 +24,17 @@ export function AMLanding({ onBuildQuote }: { onBuildQuote: () => void }) {
             Customers
           </TabButton>
         </div>
-        <BuildQuoteButton onClick={onBuildQuote}>
-          {hasLines ? 'Open quote' : 'Build quote'} →
-        </BuildQuoteButton>
+
+        {/* Market: building a quote is the entry action. Customers: the primary
+            entry is per-customer (Create quote on the detail); only offer a quiet
+            way to resume an in-progress quote here. One primary per screen. */}
+        {tab === 'market' ? (
+          <BuildQuoteButton onClick={onBuildQuote}>
+            {hasLines ? 'Open quote' : 'Build quote'} →
+          </BuildQuoteButton>
+        ) : (
+          hasLines && <ResumeLink onClick={onBuildQuote}>Resume current quote →</ResumeLink>
+        )}
       </div>
 
       {tab === 'market' ? <PriceReference /> : <CustomerReference onCreateQuote={onBuildQuote} />}
@@ -57,6 +65,29 @@ function TabButton({
         padding: '6px 1px 9px',
         borderBottom: `2px solid ${active ? colors.text : 'transparent'}`,
         transition: 'color 120ms ease',
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+function ResumeLink({ children, onClick }: { children: React.ReactNode; onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        fontSize: 12.5,
+        fontWeight: 600,
+        color: colors.textMuted,
+        background: 'transparent',
+        border: 'none',
+        padding: 0,
+        whiteSpace: 'nowrap',
+        textDecoration: hover ? 'underline' : 'none',
       }}
     >
       {children}

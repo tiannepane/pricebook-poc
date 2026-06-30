@@ -310,7 +310,7 @@ function ExpandedDetail({
             <WhyLine label="Logged note" tone="muted">
               {p.intelNote}
               <span style={{ color: colors.textMuted }}>
-                {' '}— logged by {p.intelBy ?? 'Maya Chen'}
+                {' '}· logged by {p.intelBy ?? 'Maya Chen'}
                 {p.intelDate ? ` · ${formatShort(p.intelDate)}` : ''}
               </span>
             </WhyLine>
@@ -318,7 +318,7 @@ function ExpandedDetail({
         </div>
       ) : (
         <span style={{ fontSize: 12, color: colors.textMuted }}>
-          No review flagged — floor is current.
+          No review flagged. Floor is current.
         </span>
       )}
 
@@ -460,7 +460,7 @@ function IntelLogger({
       <input
         value={note}
         onChange={(e) => setNote(e.target.value)}
-        placeholder="e.g. Gulfstone flagged ethylene supply tightness — call w/ rep"
+        placeholder="e.g. Gulfstone flagged ethylene supply tightness, call w/ rep"
         autoFocus
         onKeyDown={(e) => {
           if (e.key === 'Escape') onCancel()
@@ -557,7 +557,7 @@ function EditForm({
           Cancel
         </button>
         <span style={{ fontSize: 11.5, color: colors.textMuted, marginLeft: 'auto' }}>
-          Manual entry — PriceBook stores &amp; distributes; it doesn&apos;t set the price
+          Manual entry. PriceBook stores &amp; distributes; it doesn&apos;t set the price
         </span>
       </div>
     </div>

@@ -178,7 +178,7 @@ function CustomerDetail({
   onCreateQuote: () => void
 }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <button
         onClick={onBack}
         style={{
@@ -193,31 +193,43 @@ function CustomerDetail({
         ← Customers
       </button>
 
-      {/* header */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 20, fontWeight: 700, color: colors.text, letterSpacing: '-0.01em' }}>
-          {c.name}
-        </span>
-        <TierTag tier={c.tier} />
-        <StatusDot status={c.status} />
-        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Compliance c={c} />
-          <CreateQuoteButton onClick={onCreateQuote} />
+      {/* FOCAL HEADER — name + tier + status are the clear focus */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 24, fontWeight: 700, color: colors.text, letterSpacing: '-0.015em' }}>
+            {c.name}
+          </span>
+          <TierTag tier={c.tier} large />
+          <StatusDot status={c.status} />
+          <div style={{ marginLeft: 'auto' }}>
+            <CreateQuoteButton onClick={onCreateQuote} />
+          </div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 13, color: colors.textMuted }}>{c.read}</span>
+          <span style={{ marginLeft: 'auto' }}>
+            <Compliance c={c} />
+          </span>
         </div>
       </div>
 
-      {/* relationship summary — compact stat blocks */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 10 }}>
-        <StatBlock value={`Tier ${c.tier}`} label="Tier" />
-        <StatBlock value={c.tenure} label="Tenure" />
-        <StatBlock value={c.cadence} label="Order cadence" />
-        <StatBlock value={c.annualSpend} label="Annual spend" />
+      {/* lighter supporting context — stats sit below the focal point */}
+      <div style={{ display: 'flex', gap: 10 }}>
+        <LightStat value={String(c.orders)} label="Orders" />
+        <LightStat value={c.tenure} label="Tenure" />
+        <LightStat value={c.cadence} label="Order cadence" />
+        <LightStat value={c.annualSpend} label="Annual spend" />
       </div>
-      <span style={{ fontSize: 12.5, color: colors.text }}>{c.read}</span>
 
-      {/* tier + why */}
-      <Card title={`Why Tier ${c.tier}`}>
-        <span style={{ fontSize: 12.5, color: colors.textMuted, lineHeight: 1.55 }}>
+      {/* tier as relationship standing — the badge connected to its rationale */}
+      <Card title="Tier standing">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9 }}>
+          <TierTag tier={c.tier} />
+          <span style={{ fontSize: 11, color: colors.textMuted }}>
+            relationship tier · why this customer stands here
+          </span>
+        </div>
+        <span style={{ fontSize: 12.5, color: colors.text, lineHeight: 1.55 }}>
           {c.tierRationale}
         </span>
       </Card>
@@ -313,20 +325,21 @@ function CreateQuoteButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-function StatBlock({ value, label }: { value: string; label: string }) {
+// Lighter than the white section cards — supporting context, not focal.
+function LightStat({ value, label }: { value: string; label: string }) {
   return (
     <div
       style={{
-        background: colors.surface,
-        border: `1px solid ${colors.border}`,
-        borderRadius: 12,
-        padding: '11px 12px',
+        flex: 1,
+        background: colors.appBgDeep,
+        borderRadius: 10,
+        padding: '10px 12px',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
       }}
     >
-      <span style={{ fontSize: 18, fontWeight: 700, color: colors.text, letterSpacing: '-0.01em', lineHeight: 1 }}>
+      <span style={{ fontSize: 16, fontWeight: 700, color: colors.text, letterSpacing: '-0.01em', lineHeight: 1 }}>
         {value}
       </span>
       <span style={groupLabel}>{label}</span>
@@ -379,7 +392,9 @@ function Th({ children, right }: { children?: React.ReactNode; right?: boolean }
   )
 }
 
-function TierTag({ tier }: { tier: 'A' | 'B' | 'C' }) {
+// Tier carries a restrained tier-specific accent so it reads at a glance:
+// A green (strategic), B neutral (standard), C amber (watch).
+function TierTag({ tier, large }: { tier: 'A' | 'B' | 'C'; large?: boolean }) {
   const map = {
     A: { color: colors.success, bg: 'rgba(46,158,91,0.15)', border: 'transparent' },
     B: { color: colors.textMuted, bg: colors.appBgDeep, border: colors.border },
@@ -392,11 +407,10 @@ function TierTag({ tier }: { tier: 'A' | 'B' | 'C' }) {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        minWidth: 22,
-        height: 20,
-        padding: '0 7px',
-        borderRadius: 6,
-        fontSize: 11,
+        height: large ? 24 : 20,
+        padding: large ? '0 10px' : '0 7px',
+        borderRadius: 7,
+        fontSize: large ? 12.5 : 11,
         fontWeight: 700,
         color: s.color,
         background: s.bg,
