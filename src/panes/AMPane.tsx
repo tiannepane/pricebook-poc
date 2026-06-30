@@ -13,6 +13,7 @@ import {
 } from '../state/store'
 import { formatShort } from '../data/today'
 import { cents, money, lb, lineTotal, grossMarginPct } from '../data/format'
+import { CUSTOMERS, type Customer } from '../data/customers'
 import { PaneHeader, SectionLabel } from '../components/primitives'
 import { Icon } from '../components/Icon'
 import { CommitReasonDialog, OfferSentDialog } from '../components/OfferDialogs'
@@ -26,6 +27,7 @@ export function AMPane({
 }) {
   const { state, setState } = usePricebook()
   const { quote } = state
+  const quoteCustomer = CUSTOMERS.find((c) => c.id === quote.customerId)
   const [reasonOpen, setReasonOpen] = useState(false)
   const [tierOpen, setTierOpen] = useState(false)
 
@@ -50,7 +52,16 @@ export function AMPane({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 16,
+        width: '100%',
+        maxWidth: 860,
+        margin: '0 auto',
+      }}
+    >
       {onBack && (
         <button
           onClick={onBack}
@@ -120,8 +131,8 @@ export function AMPane({
             />
           </div>
 
-          {/* Tier detail — on demand, inline (never covers the PD pane) */}
-          {tierOpen && <TierDetail tier={quote.tier} />}
+          {/* Tier detail — on demand; reflects the carried-in customer */}
+          {tierOpen && quoteCustomer && <TierDetail customer={quoteCustomer} />}
 
           {/* Line items — built one at a time from empty */}
           <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -165,26 +176,8 @@ export function AMPane({
   )
 }
 
-// ── Tier B detail — three structured treatments, revealed on pill click ──
-const TIER_STATS = [
-  { value: '3 yrs', label: 'Relationship' },
-  { value: '4–6 wks', label: 'Order cadence' },
-  { value: '~$1.8M', label: 'Annual spend' },
-]
-
-const ORDER_HISTORY = [
-  { date: '21 May', product: 'HDPE', qty: 40_000, price: 76 },
-  { date: '7 May', product: 'PP', qty: 25_000, price: 70 },
-  { date: '2 Apr', product: 'HDPE', qty: 38_000, price: 71 },
-  { date: '14 Mar', product: 'PP', qty: 25_000, price: 68 },
-  { date: '6 Feb', product: 'HDPE', qty: 42_000, price: 69 },
-]
-
-const TIER_RATIONALE =
-  'Steady mid-volume repeat buyer — reliable 3yr cadence, moderate volume. ' +
-  'Not high enough volume or strategic dependency for A; more established than ' +
-  'transactional C accounts.'
-
+// ── Tier detail — structured relationship treatments, from the customer record,
+// revealed on pill click. Reflects whichever customer was carried into the quote.
 function TierPillButton({
   tier,
   open,
@@ -226,7 +219,12 @@ function TierPillButton({
   )
 }
 
-function TierDetail({ tier }: { tier: string }) {
+function TierDetail({ customer }: { customer: Customer }) {
+  const stats = [
+    { value: customer.tenure, label: 'Relationship' },
+    { value: customer.cadence, label: 'Order cadence' },
+    { value: customer.annualSpend, label: 'Annual spend' },
+  ]
   return (
     <div
       style={{
@@ -240,7 +238,7 @@ function TierDetail({ tier }: { tier: string }) {
     >
       {/* 1 — relationship summary as stat blocks (Vailent metric style) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-        {TIER_STATS.map((s) => (
+        {stats.map((s) => (
           <div
             key={s.label}
             style={{
@@ -282,7 +280,7 @@ function TierDetail({ tier }: { tier: string }) {
             </tr>
           </thead>
           <tbody>
-            {ORDER_HISTORY.map((o, i) => (
+            {customer.orderHistory.map((o, i) => (
               <tr key={i}>
                 <OhTd muted>{o.date}</OhTd>
                 <OhTd>{o.product}</OhTd>
@@ -296,9 +294,9 @@ function TierDetail({ tier }: { tier: string }) {
 
       {/* 3 — why this tier */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-        <SectionLabel>Why Tier {tier}</SectionLabel>
+        <SectionLabel>Why Tier {customer.tier}</SectionLabel>
         <span style={{ fontSize: 12, color: colors.textMuted, lineHeight: 1.5 }}>
-          {TIER_RATIONALE}
+          {customer.tierRationale}
         </span>
       </div>
     </div>
@@ -703,150 +701,96 @@ function LineCard({ line }: { line: QuoteLine }) {
         background: colors.surface,
         border: `1px solid ${colors.border}`,
         borderRadius: radius.card,
-        padding: '15px 17px 14px',
+        padding: '13px 16px',
         animation: flashAnim,
       }}
     >
-      {/* top row: product + producer (no staleness chip — PD owns freshness).
-          The transient "just updated" marker lands here on propagation, then fades. */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          minHeight: 24,
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-          <span style={{ fontSize: 16, fontWeight: 600, color: colors.text }}>
-            {p.product}
-          </span>
-          <span style={{ fontSize: 12.5, color: colors.textMuted }}>
-            {p.producer}
-          </span>
-        </div>
-        {marker && <UpdatedMarker setBy={p.setBy} fading={marker === 'fading'} />}
-      </div>
-
-      {/* stats: quantity · rate · line total — labels aligned across the top,
-          values centered on one common baseline band (the stepper matches it). */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: 12,
-          marginTop: 14,
-        }}
-      >
-        <div style={{ display: 'flex', gap: 28, alignItems: 'flex-start' }}>
-          <ValueCell label="Quantity">
-            <span style={{ fontSize: 17, fontWeight: 700, color: colors.text, lineHeight: 1 }}>
-              {lb(line.qty)}
-            </span>
-          </ValueCell>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {/* every line's rate is editable — negotiating ¢/lb is the AM's job */}
-            <RateStepper
-              rate={line.rate}
-              onChange={setRate}
-              breach={blocking}
-              color={tone.color}
-            />
-            <MarginChip
-              rate={line.rate}
-              cost={p.batchCost}
-              breach={blocking}
-              color={tone.color}
-            />
-          </div>
-        </div>
-        <ValueCell label="Line Total" align="flex-end">
-          <span
+      {/* horizontal zones: identity → quantity → rate (hero) → line total */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+        {/* Zone 1 — product identity (+ tucked source affordance) */}
+        <div style={{ width: 150, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>{p.product}</span>
+          <span style={{ fontSize: 12, color: colors.textMuted }}>{p.producer}</span>
+          <button
+            onClick={() => setShowProv((v) => !v)}
             style={{
-              fontSize: 26,
-              fontWeight: 700,
-              color: colors.text,
-              letterSpacing: '-0.015em',
-              lineHeight: 1,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              alignSelf: 'flex-start',
+              background: 'transparent',
+              padding: 0,
+              marginTop: 2,
+              fontSize: 10,
+              fontWeight: 500,
+              color: colors.textMuted,
+              opacity: 0.8,
             }}
           >
+            <Icon name="source" size={10} color={colors.textMuted} />
+            Source
+            <Icon
+              name="chevron-down"
+              size={10}
+              color={colors.textMuted}
+              style={{ transform: showProv ? 'rotate(180deg)' : 'none', transition: 'transform 150ms ease' }}
+            />
+          </button>
+        </div>
+
+        {/* Zone 2 — quantity (quiet support) */}
+        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <SectionLabel>Quantity</SectionLabel>
+          <span style={{ fontSize: 14, fontWeight: 600, color: colors.text, lineHeight: 1 }}>
+            {lb(line.qty)}
+          </span>
+        </div>
+
+        {/* Zone 3 — RATE (the hero), bracketed by floor/recommended + margin */}
+        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <SectionLabel>Rate</SectionLabel>
+          <RateStepper rate={line.rate} onChange={setRate} breach={blocking} color={tone.color} />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: colors.textMuted }}>
+            <span>
+              Floor <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.floor)}</strong>
+            </span>
+            <span>
+              Rec <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.recommended)}</strong>
+            </span>
+            <span>
+              Last paid <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.lastPaid)}</strong>
+            </span>
+            <MarginChip rate={line.rate} cost={p.batchCost} breach={blocking} color={tone.color} />
+          </div>
+        </div>
+
+        {/* the propagation marker rides into the rate zone, then fades */}
+        {marker && (
+          <div style={{ flexShrink: 0 }}>
+            <UpdatedMarker setBy={p.setBy} fading={marker === 'fading'} />
+          </div>
+        )}
+
+        {/* Zone 4 — line total, anchored at the right edge (loud) */}
+        <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+          <SectionLabel>Line Total</SectionLabel>
+          <span style={{ fontSize: 24, fontWeight: 700, color: colors.text, letterSpacing: '-0.015em', lineHeight: 1 }}>
             {money(total)}
           </span>
-        </ValueCell>
+        </div>
       </div>
 
-      {/* prominent support — the decision-relevant anchors the AM reasons off */}
-      <div
-        style={{
-          marginTop: 14,
-          fontSize: 13,
-          color: colors.textMuted,
-          display: 'flex',
-          gap: 16,
-        }}
-      >
-        <span>
-          Floor{' '}
-          <strong style={{ color: colors.text, fontWeight: 700, fontSize: 14 }}>
-            {cents(p.floor)}
-          </strong>
-        </span>
-        <span style={{ color: colors.border }}>·</span>
-        <span>
-          Last paid{' '}
-          <strong style={{ color: colors.text, fontWeight: 700, fontSize: 14 }}>
-            {cents(p.lastPaid)}
-          </strong>
-        </span>
-      </div>
+      {showProv && (
+        <div style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 10 }}>
+          set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch {p.batchRef}
+        </div>
+      )}
 
-      {/* below-floor feedback — pure, nothing recorded until "Create offer".
-          After commit-with-override the line carries the logged-override flag. */}
+      {/* below-floor feedback / overridden flag — full width beneath the row */}
       {blocking && <BreachPanel gap={gap} impact={impact} tone={tone} />}
       {overridden && (
         <OverriddenFlag gap={gap} impact={impact} reason={line.override!.reason} />
       )}
-
-      {/* provenance — least decision-relevant; tucked behind a click, quietest */}
-      <div
-        style={{
-          marginTop: 12,
-          paddingTop: 10,
-          borderTop: `1px solid ${colors.borderSoft}`,
-        }}
-      >
-        <button
-          onClick={() => setShowProv((v) => !v)}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            background: 'transparent',
-            padding: 0,
-            fontSize: 10.5,
-            fontWeight: 500,
-            color: colors.textMuted,
-            opacity: 0.8,
-          }}
-        >
-          <Icon name="source" size={11} color={colors.textMuted} />
-          Source
-          <Icon
-            name="chevron-down"
-            size={11}
-            color={colors.textMuted}
-            style={{ transform: showProv ? 'rotate(180deg)' : 'none', transition: 'transform 150ms ease' }}
-          />
-        </button>
-        {showProv && (
-          <div style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 5 }}>
-            set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch{' '}
-            {p.batchRef}
-          </div>
-        )}
-      </div>
     </div>
   )
 }
@@ -1232,32 +1176,3 @@ function MarginChip({
   )
 }
 
-// Common value band — label on top, value vertically centered in a fixed-height
-// band so Quantity / Rate / Line Total line up across the row (the stepper is
-// sized to the same band height).
-const VALUE_BAND = 34
-function ValueCell({
-  label,
-  align = 'flex-start',
-  children,
-}: {
-  label: string
-  align?: 'flex-start' | 'flex-end'
-  children: React.ReactNode
-}) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: align }}>
-      <SectionLabel>{label}</SectionLabel>
-      <div
-        style={{
-          height: VALUE_BAND,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: align,
-        }}
-      >
-        {children}
-      </div>
-    </div>
-  )
-}

@@ -29,7 +29,7 @@ export function AMLanding({ onBuildQuote }: { onBuildQuote: () => void }) {
         </BuildQuoteButton>
       </div>
 
-      {tab === 'market' ? <PriceReference /> : <CustomerReference />}
+      {tab === 'market' ? <PriceReference /> : <CustomerReference onCreateQuote={onBuildQuote} />}
     </div>
   )
 }

@@ -65,6 +65,7 @@ export interface AuditEntry {
 }
 
 export interface Quote {
+  customerId: string // links to the customer reference record
   customer: string
   tier: string // 'B'
   am: string // 'Sam Rivera'
@@ -178,6 +179,7 @@ const initialState: AppState = {
   // The AM now BUILDS the quote from empty — no seeded line items. The customer
   // header is set; lines are added one at a time via addQuoteLine.
   quote: {
+    customerId: 'northwind',
     customer: 'Northwind Packaging',
     tier: 'B',
     am: 'Sam Rivera',
@@ -358,6 +360,26 @@ export function applyFloorUpdate(
       source: 'PriceBook',
       message: `${productName} pricing updated on ${prev.quote.customer} quote`,
     },
+  }
+}
+
+// ── Customer handoff — start a quote for a chosen customer ───────────────
+// Carries the customer from the customer-reference view into the quote: sets
+// the header (name + tier), starts fresh lines, and clears any prior offer.
+export function setQuoteCustomer(
+  prev: AppState,
+  c: { id: string; name: string; tier: string },
+): AppState {
+  return {
+    ...prev,
+    quote: {
+      ...prev.quote,
+      customerId: c.id,
+      customer: c.name,
+      tier: c.tier,
+      lines: [],
+    },
+    offer: null,
   }
 }
 

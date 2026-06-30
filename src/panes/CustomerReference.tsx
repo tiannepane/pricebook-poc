@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { colors, radius, shadow, groupLabel } from '../theme'
+import { usePricebook, setQuoteCustomer } from '../state/store'
 import { CUSTOMERS, type Customer } from '../data/customers'
 import { cents, lb } from '../data/format'
 import { Icon } from '../components/Icon'
@@ -8,13 +9,25 @@ import { SectionLabel } from '../components/primitives'
 // AM customer reference — relationship, history, and compliance standing, so
 // the AM understands a customer before pricing. Tier & orders from Pipeline;
 // compliance from TradePass. Spreadsheet-familiar; drill in for the detail.
-export function CustomerReference() {
+export function CustomerReference({ onCreateQuote }: { onCreateQuote: () => void }) {
+  const { setState } = usePricebook()
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const selected = CUSTOMERS.find((c) => c.id === selectedId)
   if (selected) {
-    return <CustomerDetail customer={selected} onBack={() => setSelectedId(null)} />
+    return (
+      <CustomerDetail
+        customer={selected}
+        onBack={() => setSelectedId(null)}
+        onCreateQuote={() => {
+          setState((prev) =>
+            setQuoteCustomer(prev, { id: selected.id, name: selected.name, tier: selected.tier }),
+          )
+          onCreateQuote()
+        }}
+      />
+    )
   }
 
   const q = query.trim().toLowerCase()
@@ -155,7 +168,15 @@ function StatusDot({ status }: { status: Customer['status'] }) {
 }
 
 // ── Drill-in: relationship detail ────────────────────────────────────────
-function CustomerDetail({ customer: c, onBack }: { customer: Customer; onBack: () => void }) {
+function CustomerDetail({
+  customer: c,
+  onBack,
+  onCreateQuote,
+}: {
+  customer: Customer
+  onBack: () => void
+  onCreateQuote: () => void
+}) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <button
@@ -179,9 +200,10 @@ function CustomerDetail({ customer: c, onBack }: { customer: Customer; onBack: (
         </span>
         <TierTag tier={c.tier} />
         <StatusDot status={c.status} />
-        <span style={{ marginLeft: 'auto' }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14 }}>
           <Compliance c={c} />
-        </span>
+          <CreateQuoteButton onClick={onCreateQuote} />
+        </div>
       </div>
 
       {/* relationship summary — compact stat blocks */}
@@ -265,6 +287,29 @@ function CustomerDetail({ customer: c, onBack }: { customer: Customer; onBack: (
         Tier, order history &amp; relationship from Pipeline · verification &amp; credit from TradePass.
       </span>
     </div>
+  )
+}
+
+function CreateQuoteButton({ onClick }: { onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        fontSize: 13,
+        fontWeight: 600,
+        color: '#fff',
+        background: hover ? '#000' : colors.buttonPrimary,
+        borderRadius: radius.field,
+        padding: '9px 16px',
+        whiteSpace: 'nowrap',
+        transition: 'background 120ms ease',
+      }}
+    >
+      Create quote →
+    </button>
   )
 }
 
