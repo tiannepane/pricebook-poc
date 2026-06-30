@@ -5,11 +5,10 @@ import { TopBar, type PersonaView } from './components/TopBar'
 import { PDPane } from './panes/PDPane'
 import { AMPane } from './panes/AMPane'
 import { AMLanding } from './panes/AMLanding'
-import { DemoControls } from './components/DemoControls'
-import { Toast } from './components/Toast'
 import { PricebookProvider } from './state/store'
 
 type AmScreen = 'reference' | 'quote'
+type AmTab = 'market' | 'customers'
 
 export default function App() {
   return (
@@ -22,11 +21,19 @@ export default function App() {
 function AppShell() {
   const [view, setView] = useState<PersonaView>('pd')
   const [amScreen, setAmScreen] = useState<AmScreen>('reference')
+  const [amDefaultTab, setAmDefaultTab] = useState<AmTab>('market')
 
   // Switching to the AM persona lands on the reference surface (not the quote).
   const changeView = (v: PersonaView) => {
     if (v === 'am') setAmScreen('reference')
     setView(v)
+  }
+
+  // After an offer is sent and Done is clicked: return to the landing page on
+  // the Customers tab so the AM can see their full customer context.
+  const handleOfferDone = () => {
+    setAmDefaultTab('customers')
+    setAmScreen('reference')
   }
 
   return (
@@ -39,7 +46,7 @@ function AppShell() {
         background: colors.appBg,
       }}
     >
-      <Sidebar />
+      <Sidebar view={view} />
 
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%' }}>
         <TopBar context="PriceBook" view={view} onViewChange={changeView} />
@@ -50,16 +57,20 @@ function AppShell() {
             {view === 'pd' ? (
               <PDPane />
             ) : amScreen === 'reference' ? (
-              <AMLanding onBuildQuote={() => setAmScreen('quote')} />
+              <AMLanding
+                onBuildQuote={() => setAmScreen('quote')}
+                defaultTab={amDefaultTab}
+              />
             ) : (
-              <AMPane onBack={() => setAmScreen('reference')} />
+              <AMPane
+                onBack={() => setAmScreen('reference')}
+                onOfferDone={handleOfferDone}
+              />
             )}
           </div>
         </main>
       </div>
 
-      <DemoControls />
-      <Toast />
     </div>
   )
 }

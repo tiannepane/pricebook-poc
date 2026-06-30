@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { colors, radius, shadow, groupLabel } from '../theme'
 import {
   usePricebook,
@@ -13,7 +13,7 @@ import {
   type CatalogGroup,
   type ProductFloor,
 } from '../state/store'
-import { formatShort } from '../data/today'
+
 import { cents, money, lb, lineTotal, grossMarginPct } from '../data/format'
 import { CUSTOMERS, type Customer } from '../data/customers'
 import { PaneHeader, SectionLabel } from '../components/primitives'
@@ -23,9 +23,11 @@ import { CommitReasonDialog, OfferSentDialog } from '../components/OfferDialogs'
 export function AMPane({
   active = false,
   onBack,
+  onOfferDone,
 }: {
   active?: boolean
   onBack?: () => void
+  onOfferDone?: () => void
 }) {
   const { state, setState } = usePricebook()
   const { quote } = state
@@ -50,6 +52,13 @@ export function AMPane({
     onBack?.() // back to the reference surface
   }
 
+  // After "Done" on the confirmation modal: clear the completed quote and return
+  // to the landing page. The sent quote is no longer active.
+  const handleOfferDone = () => {
+    setState((prev) => clearQuote(prev))
+    ;(onOfferDone ?? onBack)?.()
+  }
+
   const handleCreateOffer = () => {
     if (belowFloor) {
       setReasonOpen(true) // require the override reason now, at commit
@@ -65,7 +74,7 @@ export function AMPane({
         flexDirection: 'column',
         gap: 16,
         width: '100%',
-        maxWidth: 860,
+        maxWidth: 980,
         margin: '0 auto',
       }}
     >
@@ -88,13 +97,6 @@ export function AMPane({
           ← Price reference
         </button>
       )}
-      <PaneHeader
-        initials="SR"
-        name="Sam Rivera"
-        role="Account Manager"
-        active={active}
-      />
-
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <SectionLabel>Quote</SectionLabel>
 
@@ -179,7 +181,7 @@ export function AMPane({
           onCommitted={() => setReasonOpen(false)}
         />
       )}
-      <OfferSentDialog />
+      <OfferSentDialog onDone={handleOfferDone} />
     </div>
   )
 }
@@ -397,7 +399,6 @@ function AddLine() {
   }
 
   if (step === 'idle') {
-    if (available.length === 0) return null
     return (
       <button
         onClick={() => setStep('product')}
@@ -511,10 +512,6 @@ function AddLine() {
       {/* Step 2 — pick the producer-batch (the key step; HDPE has two) */}
       {step === 'batch' && group && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          <span style={{ fontSize: 12, color: colors.textMuted }}>
-            Same polymer, different producer batches; each carries its own cost
-            basis, so each sets a different floor.
-          </span>
           {group.batches.map((b) => (
             <BatchOptionCard key={b.id} batch={b} onSelect={() => { setBatch(b); setStep('qty') }} />
           ))}
@@ -658,15 +655,19 @@ function LineCard({ line }: { line: QuoteLine }) {
   // Amber for a below-floor caution; red only when below cost basis (severe).
   const severe = blocking && grossMarginPct(line.rate, p.batchCost) < 0
   const tone = breachTone(severe)
-  const [showProv, setShowProv] = useState(false)
+  // Capture pulse at mount — only respond to pulses that arrive AFTER this
+  // line card was added to the quote. Without this guard, both effects fire on
+  // mount with whatever pulse value a prior PD edit left in state, causing the
+  // flash + marker to appear simply because a product was added to the quote.
+  const mountPulse = useRef(state.pulse)
 
-  // Landing flash — when a price change for THIS product propagates in (build or
-  // a PD floor update), pulse the card green so the eye catches it. Staleness-only
-  // changes (no number change) carry a non-current tone and are ignored here.
+  // Landing flash — a PD floor update for this product propagated in after
+  // this card was already in the quote. Staleness-only changes carry a
+  // non-current tone and are ignored here.
   const [flashing, setFlashing] = useState(false)
   useEffect(() => {
     if (
-      state.pulse > 0 &&
+      state.pulse > mountPulse.current &&
       state.pulseProductId === line.productId &&
       state.pulseTone === 'current'
     ) {
@@ -678,14 +679,12 @@ function LineCard({ line }: { line: QuoteLine }) {
 
   const flashAnim = flashing ? 'landingPulse 1200ms ease' : undefined
 
-  // Post-hoc "just updated" marker — appears AFTER a PD floor update lands on
-  // this line (justUpdated + price-change pulse), never on build. Pure info,
-  // no call-to-action: shows briefly, then fades. The provenance footer is the
-  // durable "set by … just now" trace once the marker recedes.
+  // Post-hoc "just updated" marker — appears only when a real PD floor update
+  // lands on this line after it was already in the quote. Never fires on mount.
   const [marker, setMarker] = useState<'shown' | 'fading' | null>(null)
   useEffect(() => {
     if (
-      state.pulse > 0 &&
+      state.pulse > mountPulse.current &&
       state.pulseProductId === line.productId &&
       state.pulseTone === 'current' &&
       p.justUpdated
@@ -709,80 +708,68 @@ function LineCard({ line }: { line: QuoteLine }) {
         background: colors.surface,
         border: `1px solid ${colors.border}`,
         borderRadius: radius.card,
-        padding: '13px 16px',
+        padding: '12px 20px',
         animation: flashAnim,
+        overflow: 'hidden',
       }}
     >
-      {/* horizontal zones: identity → quantity → rate (hero) → line total */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
-        {/* Zone 1 — product identity (+ tucked source affordance) */}
-        <div style={{ width: 150, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
-          <span style={{ fontSize: 15, fontWeight: 600, color: colors.text }}>{p.product}</span>
-          <span style={{ fontSize: 12, color: colors.textMuted }}>{p.producer}</span>
-          <button
-            onClick={() => setShowProv((v) => !v)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              alignSelf: 'flex-start',
-              background: 'transparent',
-              padding: 0,
-              marginTop: 2,
-              fontSize: 10,
-              fontWeight: 500,
-              color: colors.textMuted,
-              opacity: 0.8,
-            }}
-          >
-            <Icon name="source" size={10} color={colors.textMuted} />
-            Source
-            <Icon
-              name="chevron-down"
-              size={10}
-              color={colors.textMuted}
-              style={{ transform: showProv ? 'rotate(180deg)' : 'none', transition: 'transform 150ms ease' }}
-            />
-          </button>
+      {/* Table row: identity | qty | rate | floor | rec | last paid | margin | total | remove */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
+        {/* Identity */}
+        <div style={{ width: 140, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <span style={{ fontSize: 14, fontWeight: 600, color: colors.text, lineHeight: 1.2 }}>{p.product}</span>
+          <span style={{ fontSize: 11.5, color: colors.textMuted }}>{p.producer}</span>
         </div>
 
-        {/* Zone 2 — quantity (quiet support) */}
-        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <SectionLabel>Quantity</SectionLabel>
-          <span style={{ fontSize: 14, fontWeight: 600, color: colors.text, lineHeight: 1 }}>
+        {/* Quantity */}
+        <div style={{ flexShrink: 0, width: 76, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <SectionLabel>Qty</SectionLabel>
+          <span style={{ fontSize: 13, fontWeight: 600, color: colors.text, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>
             {lb(line.qty)}
           </span>
         </div>
 
-        {/* Zone 3 — RATE (the hero), bracketed by floor/recommended + margin */}
-        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {/* Rate — extra left gap separates it from the Qty group */}
+        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 4, marginLeft: 10 }}>
           <SectionLabel>Rate</SectionLabel>
           <RateStepper rate={line.rate} onChange={setRate} breach={blocking} color={tone.color} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 11, color: colors.textMuted }}>
-            <span>
-              Floor <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.floor)}</strong>
-            </span>
-            <span>
-              Rec <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.recommended)}</strong>
-            </span>
-            <span>
-              Last paid <strong style={{ fontWeight: 600, color: colors.text }}>{cents(p.lastPaid)}</strong>
-            </span>
-            <MarginChip rate={line.rate} cost={p.batchCost} breach={blocking} color={tone.color} />
-          </div>
         </div>
 
-        {/* the propagation marker rides into the rate zone, then fades */}
+        {/* Floor — extra left gap separates reference group from Rate */}
+        <div style={{ flexShrink: 0, width: 56, display: 'flex', flexDirection: 'column', gap: 4, marginLeft: 18 }}>
+          <SectionLabel>Floor</SectionLabel>
+          <span style={{ fontSize: 13, fontWeight: 600, color: colors.text, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{cents(p.floor)}</span>
+        </div>
+
+        {/* Rec — target, clearly legible next to rate */}
+        <div style={{ flexShrink: 0, width: 50, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <SectionLabel>Rec</SectionLabel>
+          <span style={{ fontSize: 13, fontWeight: 600, color: colors.text, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{cents(p.recommended)}</span>
+        </div>
+
+        {/* Last paid */}
+        <div style={{ flexShrink: 0, width: 66, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <SectionLabel>Last paid</SectionLabel>
+          <span style={{ fontSize: 13, fontWeight: 600, color: colors.text, lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{cents(p.lastPaid)}</span>
+        </div>
+
+        {/* Margin — live, turns amber when breached */}
+        <div style={{ flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <SectionLabel>Margin</SectionLabel>
+          <MarginChip rate={line.rate} cost={p.batchCost} breach={blocking} color={tone.color} />
+        </div>
+
+        {/* Propagation marker — fades after PD update lands */}
         {marker && (
-          <div style={{ flexShrink: 0 }}>
+          <div style={{ flexShrink: 0, alignSelf: 'center' }}>
             <UpdatedMarker setBy={p.setBy} fading={marker === 'fading'} />
           </div>
         )}
 
-        {/* Zone 4 — line total, anchored at the right edge (loud) */}
-        <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+        {/* Line total — anchored right, prominent */}
+        <div style={{ marginLeft: 'auto', flexShrink: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3, alignItems: 'flex-end' }}>
           <SectionLabel>Line Total</SectionLabel>
-          <span style={{ fontSize: 24, fontWeight: 700, color: colors.text, letterSpacing: '-0.015em', lineHeight: 1 }}>
+          <span style={{ fontSize: 22, fontWeight: 700, color: colors.text, letterSpacing: '-0.015em', lineHeight: 1 }}>
             {money(total)}
           </span>
         </div>
@@ -790,12 +777,6 @@ function LineCard({ line }: { line: QuoteLine }) {
         {/* remove this product from the quote */}
         <RemoveLineButton onClick={() => setState((prev) => removeQuoteLine(prev, line.productId))} />
       </div>
-
-      {showProv && (
-        <div style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 10 }}>
-          set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch {p.batchRef}
-        </div>
-      )}
 
       {/* below-floor feedback / overridden flag — full width beneath the row */}
       {blocking && <BreachPanel gap={gap} impact={impact} tone={tone} />}
@@ -884,7 +865,7 @@ function BreachPanel({
     <div style={{ marginTop: 11, display: 'flex', alignItems: 'center', gap: 6 }}>
       <Icon name="alert" size={14} color={tone.color} strokeWidth={1.8} />
       <span style={{ fontSize: 12.5, fontWeight: 600, color: tone.color }}>
-        Below floor · {gap}¢ under · −{money(impact)} margin
+        −{gap}¢ under floor · −{money(impact)} margin
       </span>
     </div>
   )
@@ -943,12 +924,6 @@ function QuoteFooter({
   onCreate: () => void
   onCancel: () => void
 }) {
-  const helper = empty
-    ? 'Add a product to begin'
-    : belowFloor
-      ? 'A line is below floor. Create offer will require a reason'
-      : 'Ready to create offer'
-
   return (
     <div
       style={{
@@ -960,30 +935,21 @@ function QuoteFooter({
         gap: 13,
       }}
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
           <SectionLabel>Quote Total</SectionLabel>
-          <span style={{ fontSize: 11.5, color: colors.textMuted }}>
-            at current rates
+          <span
+            style={{
+              fontSize: 30,
+              fontWeight: 700,
+              color: empty ? colors.textMuted : colors.text,
+              letterSpacing: '-0.02em',
+              lineHeight: 1,
+            }}
+          >
+            {money(total)}
           </span>
         </div>
-        <span
-          style={{
-            fontSize: 30,
-            fontWeight: 700,
-            color: empty ? colors.textMuted : colors.text,
-            letterSpacing: '-0.02em',
-            lineHeight: 1,
-          }}
-        >
-          {money(total)}
-        </span>
       </div>
 
       <div
@@ -994,15 +960,17 @@ function QuoteFooter({
           gap: 12,
         }}
       >
-        <span
-          style={{
-            fontSize: 12,
-            fontWeight: 500,
-            color: belowFloor ? colors.alert : colors.textMuted,
-          }}
-        >
-          {helper}
-        </span>
+        {(empty || belowFloor) && (
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 500,
+              color: belowFloor ? colors.alert : colors.textMuted,
+            }}
+          >
+            {empty ? 'Add a product to begin' : 'Reason required to submit'}
+          </span>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <CancelQuoteButton onClick={onCancel} />
           <CreateOfferButton disabled={empty} onClick={onCreate} />
@@ -1137,52 +1105,49 @@ function RateStepper({
   const step = (delta: number) => onChange(Math.round((rate + delta) * 10) / 10)
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      <SectionLabel>Rate</SectionLabel>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 5, height: 34 }}>
-        <StepButton label="−" onClick={() => step(-1)} />
-        <div
+    <div style={{ display: 'flex', alignItems: 'center', gap: 5, height: 34 }}>
+      <StepButton label="−" onClick={() => step(-1)} />
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1,
+          border: `1px solid ${breach ? color : colors.border}`,
+          borderRadius: radius.field,
+          background: colors.surface,
+          padding: '0 8px',
+          height: 34,
+          width: 92,
+          transition: 'border-color 140ms ease',
+        }}
+      >
+        <input
+          value={text}
+          onChange={(e) => commit(e.target.value)}
+          inputMode="decimal"
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: 1,
-            border: `1px solid ${breach ? color : colors.border}`,
-            borderRadius: radius.field,
-            background: colors.surface,
-            padding: '0 8px',
-            height: 34,
-            width: 92,
-            transition: 'border-color 140ms ease',
+            width: 36,
+            border: 'none',
+            outline: 'none',
+            background: 'transparent',
+            fontSize: 19,
+            fontWeight: 700,
+            color: breach ? color : colors.text,
+            letterSpacing: '-0.01em',
+          }}
+        />
+        <span
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            color: colors.textMuted,
+            whiteSpace: 'nowrap',
           }}
         >
-          <input
-            value={text}
-            onChange={(e) => commit(e.target.value)}
-            inputMode="decimal"
-            style={{
-              width: 36,
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              fontSize: 19,
-              fontWeight: 700,
-              color: breach ? color : colors.text,
-              letterSpacing: '-0.01em',
-            }}
-          />
-          <span
-            style={{
-              fontSize: 13,
-              fontWeight: 600,
-              color: colors.textMuted,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            ¢/lb
-          </span>
-        </div>
-        <StepButton label="+" onClick={() => step(1)} />
+          ¢/lb
+        </span>
       </div>
+      <StepButton label="+" onClick={() => step(1)} />
     </div>
   )
 }
@@ -1242,7 +1207,7 @@ function MarginChip({
         whiteSpace: 'nowrap',
       }}
     >
-      {pct}% margin
+      {pct}%
     </span>
   )
 }

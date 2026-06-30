@@ -54,6 +54,16 @@ export const groupLabel = {
   color: colors.textMuted,
 }
 
+// Major page-section announcements (PRODUCT PORTFOLIO, OVERRIDE AUDIT TRAIL).
+// Larger and darker than groupLabel so each section reads as a clear zone boundary.
+export const sectionHeading = {
+  fontSize: 12,
+  fontWeight: 700,
+  letterSpacing: '0.05em',
+  textTransform: 'uppercase' as const,
+  color: colors.text,
+}
+
 export const font = {
   family:
     "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif",

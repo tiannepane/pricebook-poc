@@ -1,13 +1,39 @@
 import { useState, useEffect } from 'react'
 import { colors, radius, shadow, groupLabel } from '../theme'
 import { usePricebook, type ProductFloor } from '../state/store'
-import { relativeFromToday, formatShort } from '../data/today'
+import { relativeFromToday } from '../data/today'
 import { cents } from '../data/format'
-import { Sparkline } from '../components/Sparkline'
 import { Icon } from '../components/Icon'
 import { SectionLabel } from '../components/primitives'
 import { PRICE_HISTORY } from '../data/priceHistory'
 import { PriceHistoryChart } from '../components/PriceHistoryChart'
+import { buildHistoryCsv, downloadCsv } from '../data/csv'
+
+// ── Per-product export helpers (context menu + in-chart button) ──────────
+
+function exportProductHistory(p: ProductFloor) {
+  const h = PRICE_HISTORY[p.id]
+  if (!h) return
+  const csv = buildHistoryCsv(p.product, p.batchRef, h.recommended, h.floor, h.sold)
+  downloadCsv(`${p.product}_${p.batchRef}_price-history.csv`, csv)
+}
+
+function copyProductRow(p: ProductFloor) {
+  const h = PRICE_HISTORY[p.id]
+  const latestSold = h?.sold.slice(-1)[0]
+  const delta = h?.delta90
+  const sep = '\t'
+  const header = ['Product', 'Producer', 'Floor (c/lb)', 'Recommended (c/lb)', 'Latest Sold (c/lb)', '90D Delta (c)'].join(sep)
+  const values = [
+    p.product,
+    p.producer,
+    p.floor,
+    p.recommended,
+    latestSold?.v ?? '',
+    delta != null ? (delta.cents >= 0 ? `+${delta.cents}` : String(delta.cents)) : '',
+  ].join(sep)
+  navigator.clipboard.writeText([header, values].join('\n')).catch(() => {})
+}
 
 // AM landing surface — a market/price reference grid the AM lands on before
 // building a quote. Spreadsheet-familiar (filter, scan, look up), reading from
@@ -70,7 +96,7 @@ function SearchInput({
           border: 'none',
           outline: 'none',
           background: 'transparent',
-          fontSize: 12.5,
+          fontSize: 13,
           color: colors.text,
         }}
       />
@@ -86,7 +112,15 @@ function SearchInput({
   )
 }
 
+type CtxMenu = { x: number; y: number; product: ProductFloor } | null
+
 function PriceTable({ products }: { products: ProductFloor[] }) {
+  const [ctxMenu, setCtxMenu] = useState<CtxMenu>(null)
+
+  const openCtx = (x: number, y: number, product: ProductFloor) =>
+    setCtxMenu({ x, y, product })
+  const closeCtx = () => setCtxMenu(null)
+
   return (
     <section
       style={{
@@ -107,26 +141,41 @@ function PriceTable({ products }: { products: ProductFloor[] }) {
             <Th>Batch</Th>
             <Th right>Floor</Th>
             <Th right>Recommended</Th>
-            <Th right>Recent</Th>
             <Th right>90d Δ</Th>
             <Th>Updated</Th>
+            <Th>Set by</Th>
             <Th />
           </tr>
         </thead>
         <tbody>
           {products.length === 0 ? (
             <tr>
-              <td colSpan={10} style={{ padding: '18px 0', textAlign: 'center', fontSize: 12.5, color: colors.textMuted }}>
+              <td colSpan={10} style={{ padding: '18px 0', textAlign: 'center', fontSize: 13, color: colors.textMuted }}>
                 No products match the filter. Clear it to see all.
               </td>
             </tr>
           ) : (
             products.map((p, i) => (
-              <PriceRow key={p.id} p={p} last={i === products.length - 1} />
+              <PriceRow
+                key={p.id}
+                p={p}
+                last={i === products.length - 1}
+                onCtxMenu={openCtx}
+              />
             ))
           )}
         </tbody>
       </table>
+
+      {ctxMenu && (
+        <RowContextMenu
+          x={ctxMenu.x}
+          y={ctxMenu.y}
+          onClose={closeCtx}
+          onExport={() => { exportProductHistory(ctxMenu.product); closeCtx() }}
+          onCopy={() => { copyProductRow(ctxMenu.product); closeCtx() }}
+        />
+      )}
     </section>
   )
 }
@@ -136,7 +185,7 @@ function Th({ children, right }: { children?: React.ReactNode; right?: boolean }
     <th
       style={{
         ...groupLabel,
-        fontSize: 9,
+        fontSize: 10,
         textAlign: right ? 'right' : 'left',
         padding: '11px 12px 11px 0',
         borderBottom: `1px solid ${colors.border}`,
@@ -148,7 +197,15 @@ function Th({ children, right }: { children?: React.ReactNode; right?: boolean }
   )
 }
 
-function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
+function PriceRow({
+  p,
+  last,
+  onCtxMenu,
+}: {
+  p: ProductFloor
+  last: boolean
+  onCtxMenu: (x: number, y: number, product: ProductFloor) => void
+}) {
   const { state } = usePricebook()
   const [expanded, setExpanded] = useState(false)
   const [hover, setHover] = useState(false)
@@ -181,7 +238,7 @@ function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
   }, [state.pulse]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const td: React.CSSProperties = {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.text,
     padding: '12px 12px 12px 0',
     borderBottom: expanded || last ? 'none' : `1px solid ${colors.borderSoft}`,
@@ -194,6 +251,7 @@ function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
     <>
       <tr
         onClick={() => setExpanded((e) => !e)}
+        onContextMenu={(e) => { e.preventDefault(); onCtxMenu(e.clientX, e.clientY, p) }}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
         style={{
@@ -209,9 +267,6 @@ function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
         <td style={{ ...td, color: colors.textMuted, fontSize: 11.5 }}>{p.batchRef}</td>
         <td style={{ ...num, color: colors.textMuted }}>{cents(p.floor)}</td>
         <td style={{ ...num, fontWeight: 700 }}>{cents(p.recommended)}</td>
-        <td style={{ ...td, textAlign: 'right' }}>
-          <TrendCell trend={p.trend} />
-        </td>
         <td style={{ ...num }}>
           <Delta90 id={p.id} />
         </td>
@@ -222,6 +277,7 @@ function PriceRow({ p, last }: { p: ProductFloor; last: boolean }) {
             <span style={{ color: colors.textMuted }}>{updated}</span>
           )}
         </td>
+        <td style={{ ...td, color: colors.textMuted }}>{p.setBy}</td>
         <td style={{ ...num, paddingRight: 0 }}>
           <Icon
             name="chevron-down"
@@ -291,28 +347,6 @@ function Delta90({ id }: { id: string }) {
   )
 }
 
-function TrendCell({ trend }: { trend?: { series: number[]; deltaPct: number } }) {
-  if (!trend) return <span style={{ color: colors.textMuted }}>-</span>
-  const down = trend.deltaPct < 0
-  const color = down ? colors.alert : colors.success
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, justifyContent: 'flex-end' }}>
-      <Sparkline
-        data={trend.series}
-        width={66}
-        height={22}
-        color={color}
-        fill={false}
-        strokeWidth={1.5}
-        showEndDot={false}
-      />
-      <span style={{ fontSize: 11, fontWeight: 600, color, fontVariantNumeric: 'tabular-nums', minWidth: 44, textAlign: 'right' }}>
-        {down ? '▼' : '▲'} {Math.abs(trend.deltaPct).toFixed(1)}%
-      </span>
-    </span>
-  )
-}
-
 // Depth on demand — full historical price chart (recommended vs sold) +
 // provenance, consistent with the PD portfolio's row-expand pattern.
 function PriceDetail({ p }: { p: ProductFloor }) {
@@ -322,15 +356,12 @@ function PriceDetail({ p }: { p: ProductFloor }) {
       {history && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <SectionLabel>Price history · recommended vs sold</SectionLabel>
-          <PriceHistoryChart history={history} />
+          <PriceHistoryChart history={history} productName={p.product} batchRef={p.batchRef} />
         </div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
         <SectionLabel>Source</SectionLabel>
-        <SourceLine icon="source" label="Floor & recommended">
-          set by {p.setBy} · {p.justUpdated ? 'just now' : formatShort(p.setDate)} · batch {p.batchRef}
-        </SourceLine>
         <SourceLine icon="signal" label="Trend">
           feedstock-driven · {p.feedstock} (FRED, daily)
         </SourceLine>
@@ -353,9 +384,91 @@ function SourceLine({
       <Icon name={icon} size={13} color={colors.textMuted} style={{ marginTop: 1 }} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
         <span style={{ ...groupLabel, fontSize: 9 }}>{label}</span>
-        <span style={{ fontSize: 12, color: colors.text }}>{children}</span>
+        <span style={{ fontSize: 13, color: colors.text }}>{children}</span>
       </div>
     </div>
+  )
+}
+
+// ── Right-click context menu ─────────────────────────────────────────────
+
+function RowContextMenu({
+  x,
+  y,
+  onClose,
+  onExport,
+  onCopy,
+}: {
+  x: number
+  y: number
+  onClose: () => void
+  onExport: () => void
+  onCopy: () => void
+}) {
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', handler)
+    return () => document.removeEventListener('keydown', handler)
+  }, [onClose])
+
+  // Keep the menu inside the viewport horizontally.
+  const MENU_W = 168
+  const safeX = Math.min(x, window.innerWidth - MENU_W - 12)
+
+  return (
+    <>
+      {/* Transparent backdrop closes the menu on outside click */}
+      <div
+        style={{ position: 'fixed', inset: 0, zIndex: 9998 }}
+        onClick={onClose}
+        onContextMenu={(e) => { e.preventDefault(); onClose() }}
+      />
+      <div
+        style={{
+          position: 'fixed',
+          left: safeX,
+          top: y,
+          zIndex: 9999,
+          background: colors.surface,
+          border: `1px solid ${colors.border}`,
+          borderRadius: radius.card,
+          boxShadow: shadow.raised,
+          padding: 4,
+          minWidth: MENU_W,
+        }}
+      >
+        <CtxMenuItem label="Export CSV" onClick={onExport} />
+        <CtxMenuItem label="Copy" onClick={onCopy} />
+      </div>
+    </>
+  )
+}
+
+function CtxMenuItem({ label, onClick }: { label: string; onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        display: 'block',
+        width: '100%',
+        textAlign: 'left',
+        padding: '8px 12px',
+        borderRadius: 8,
+        background: hover ? colors.appBg : 'transparent',
+        fontSize: 13,
+        fontWeight: 500,
+        color: colors.text,
+        border: 'none',
+        cursor: 'pointer',
+        whiteSpace: 'nowrap',
+        transition: 'background 100ms ease',
+      }}
+    >
+      {label}
+    </button>
   )
 }
 

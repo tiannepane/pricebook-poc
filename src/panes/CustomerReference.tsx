@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { colors, radius, shadow, groupLabel } from '../theme'
 import { usePricebook, setQuoteCustomer } from '../state/store'
 import { CUSTOMERS, type Customer } from '../data/customers'
 import { cents, lb } from '../data/format'
 import { Icon } from '../components/Icon'
 import { SectionLabel } from '../components/primitives'
+import { TierInfo } from '../components/TierInfo'
 
 // AM customer reference — relationship, history, and compliance standing, so
 // the AM understands a customer before pricing. Tier & orders from Pipeline;
@@ -53,8 +55,7 @@ export function CustomerReference({ onCreateQuote }: { onCreateQuote: () => void
           <thead>
             <tr>
               <Th>Customer</Th>
-              <Th>Tier</Th>
-              <Th>Compliance · TradePass</Th>
+              <Th><TierInfo showIcon>Tier</TierInfo></Th>
               <Th right>Orders</Th>
               <Th>Tenure</Th>
               <Th>Last Order</Th>
@@ -69,6 +70,12 @@ export function CustomerReference({ onCreateQuote }: { onCreateQuote: () => void
                 c={c}
                 last={i === customers.length - 1}
                 onSelect={() => setSelectedId(c.id)}
+                onBuildQuote={() => {
+                  setState((prev) =>
+                    setQuoteCustomer(prev, { id: c.id, name: c.name, tier: c.tier }),
+                  )
+                  onCreateQuote()
+                }}
               />
             ))}
           </tbody>
@@ -76,7 +83,7 @@ export function CustomerReference({ onCreateQuote }: { onCreateQuote: () => void
       </section>
 
       <span style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85, marginTop: 2 }}>
-        Tier &amp; order history from Pipeline · compliance from TradePass.
+        Tier and order history from Pipeline. Credit and compliance detail in each customer view.
       </span>
     </div>
   )
@@ -86,14 +93,16 @@ function CustomerRow({
   c,
   last,
   onSelect,
+  onBuildQuote,
 }: {
   c: Customer
   last: boolean
   onSelect: () => void
+  onBuildQuote: () => void
 }) {
   const [hover, setHover] = useState(false)
   const td: React.CSSProperties = {
-    fontSize: 12.5,
+    fontSize: 13,
     color: colors.text,
     padding: '13px 12px 13px 0',
     borderBottom: last ? 'none' : `1px solid ${colors.borderSoft}`,
@@ -111,12 +120,18 @@ function CustomerRow({
         transition: 'background 100ms ease',
       }}
     >
-      <td style={{ ...td, fontWeight: 600 }}>{c.name}</td>
-      <td style={td}>
-        <TierTag tier={c.tier} />
+      <td style={{ ...td, fontWeight: 600 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span>{c.name}</span>
+          {!c.compliance.ok && (
+            <span style={{ fontSize: 11, fontWeight: 600, color: colors.warning }}>
+              {c.compliance.label}
+            </span>
+          )}
+        </div>
       </td>
       <td style={td}>
-        <Compliance c={c} />
+        <TierInfo><TierTag tier={c.tier} /></TierInfo>
       </td>
       <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: colors.textMuted }}>
         {c.orders}
@@ -124,12 +139,48 @@ function CustomerRow({
       <td style={{ ...td, color: colors.textMuted }}>{c.tenure}</td>
       <td style={{ ...td, color: colors.textMuted }}>{c.lastOrder}</td>
       <td style={td}>
-        <StatusDot status={c.status} />
+        <StatusAction c={c} onBuildQuote={onBuildQuote} />
       </td>
       <td style={{ ...td, textAlign: 'right', paddingRight: 0 }}>
         <Icon name="chevron-down" size={14} color={colors.textMuted} style={{ display: 'inline-block', transform: 'rotate(-90deg)' }} />
       </td>
     </tr>
+  )
+}
+
+// Status column: Northwind only gets an actionable "Build quote" button.
+// Every other customer shows a uniform, quiet "Awaiting customer" label.
+function StatusAction({ c, onBuildQuote }: { c: Customer; onBuildQuote: () => void }) {
+  if (c.id === 'northwind') {
+    return <BuildQuoteRow onClick={onBuildQuote} />
+  }
+  return (
+    <span style={{ fontSize: 12, color: colors.textMuted }}>Awaiting customer</span>
+  )
+}
+
+function BuildQuoteRow({ onClick }: { onClick: () => void }) {
+  const [hover, setHover] = useState(false)
+  return (
+    <button
+      onClick={(e) => { e.stopPropagation(); onClick() }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      style={{
+        fontSize: 12,
+        fontWeight: 600,
+        color: hover ? colors.text : colors.textMuted,
+        background: hover ? colors.appBg : 'transparent',
+        border: `1px solid ${hover ? colors.border : 'transparent'}`,
+        borderRadius: radius.field,
+        padding: '5px 10px',
+        whiteSpace: 'nowrap',
+        transition: 'color 100ms ease, background 100ms ease, border-color 100ms ease',
+        cursor: 'pointer',
+      }}
+    >
+      Build quote →
+    </button>
   )
 }
 
@@ -177,8 +228,24 @@ function CustomerDetail({
   onBack: () => void
   onCreateQuote: () => void
 }) {
+  const [showAllOrders, setShowAllOrders] = useState(false)
+  // Per-order account notes keyed by original index in c.orderHistory.
+  // Initialized from seeded static data; additions are kept in local state.
+  const [orderNotes, setOrderNotes] = useState<Record<number, string>>(() =>
+    Object.fromEntries(
+      c.orderHistory.flatMap((o, i) => (o.note ? [[i, o.note]] : []))
+    )
+  )
+
+  const DEFAULT_ROWS = 3
+  const hasMoreOrders = c.orderHistory.length > DEFAULT_ROWS
+  // Keep original index alongside each order so note keys stay stable
+  // regardless of slice length.
+  const indexed = c.orderHistory.map((o, i) => ({ o, i }))
+  const visible = showAllOrders ? indexed : indexed.slice(0, DEFAULT_ROWS)
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <button
         onClick={onBack}
         style={{
@@ -193,57 +260,46 @@ function CustomerDetail({
         ← Customers
       </button>
 
-      {/* FOCAL HEADER — name + tier + status are the clear focus */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 24, fontWeight: 700, color: colors.text, letterSpacing: '-0.015em' }}>
-            {c.name}
-          </span>
-          <TierTag tier={c.tier} large />
-          <StatusDot status={c.status} />
-          <div style={{ marginLeft: 'auto' }}>
-            <CreateQuoteButton onClick={onCreateQuote} />
-          </div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: 13, color: colors.textMuted }}>{c.read}</span>
-          <span style={{ marginLeft: 'auto' }}>
-            <Compliance c={c} />
-          </span>
+      {/* Header — name, tier badge (primary classification), CTA */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 26, fontWeight: 700, color: colors.text, letterSpacing: '-0.018em' }}>
+          {c.name}
+        </span>
+        <TierInfo><TierTag tier={c.tier} large /></TierInfo>
+        <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
+          <CreateQuoteButton onClick={onCreateQuote} />
         </div>
       </div>
 
-      {/* lighter supporting context — stats sit below the focal point */}
-      <div style={{ display: 'flex', gap: 10 }}>
+      {/* Stat blocks — lighter supporting context, smaller than the header */}
+      <div style={{ display: 'flex', gap: 8 }}>
         <LightStat value={String(c.orders)} label="Orders" />
         <LightStat value={c.tenure} label="Tenure" />
         <LightStat value={c.cadence} label="Order cadence" />
-        <LightStat value={c.annualSpend} label="Annual spend" />
+        <LightStat value={c.ytdSales} label="Year to date sales" />
       </div>
 
-      {/* tier as relationship standing — the badge connected to its rationale */}
+      {/* Tier standing — rationale as the explanation of the header badge */}
       <Card title="Tier standing">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 9 }}>
-          <TierTag tier={c.tier} />
-          <span style={{ fontSize: 11, color: colors.textMuted }}>
-            relationship tier · why this customer stands here
-          </span>
-        </div>
         <span style={{ fontSize: 12.5, color: colors.text, lineHeight: 1.55 }}>
           {c.tierRationale}
         </span>
       </Card>
 
-      {/* order history */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <SectionLabel>Order history</SectionLabel>
+      {/* Order history — calm reference layer with per-row note affordance */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <SectionLabel>Order history</SectionLabel>
+          <span style={{ fontSize: 11, color: colors.textMuted }}>{c.orders} total</span>
+        </div>
         <section
           style={{
             background: colors.surface,
             border: `1px solid ${colors.border}`,
             borderRadius: radius.card,
             boxShadow: shadow.card,
-            padding: '2px 16px 4px',
+            padding: '2px 16px 0',
+            overflow: 'hidden',
           }}
         >
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -253,13 +309,14 @@ function CustomerDetail({
                 <Th>Product</Th>
                 <Th right>Quantity</Th>
                 <Th right>Price</Th>
+                <Th>Notes</Th>
               </tr>
             </thead>
             <tbody>
-              {c.orderHistory.map((o, i) => {
-                const last = i === c.orderHistory.length - 1
+              {visible.map(({ o, i }, vi) => {
+                const last = vi === visible.length - 1
                 const td: React.CSSProperties = {
-                  fontSize: 12.5,
+                  fontSize: 13,
                   padding: '11px 12px 11px 0',
                   borderBottom: last ? 'none' : `1px solid ${colors.borderSoft}`,
                   whiteSpace: 'nowrap',
@@ -272,33 +329,203 @@ function CustomerDetail({
                     <td style={{ ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums', fontWeight: 600 }}>
                       {cents(o.price)}
                     </td>
+                    <td style={{ ...td, paddingRight: 0, width: 28, textAlign: 'right' }}>
+                      <OrderNoteCell
+                        note={orderNotes[i]}
+                        onSave={(text) => setOrderNotes((prev) => ({ ...prev, [i]: text }))}
+                      />
+                    </td>
                   </tr>
                 )
               })}
             </tbody>
           </table>
+          {hasMoreOrders && (
+            <button
+              onClick={() => setShowAllOrders((v) => !v)}
+              style={{
+                display: 'block',
+                width: '100%',
+                padding: '10px 0',
+                textAlign: 'center',
+                fontSize: 12,
+                fontWeight: 600,
+                color: colors.textMuted,
+                background: 'transparent',
+                borderTop: `1px solid ${colors.borderSoft}`,
+                borderRight: 'none',
+                borderBottom: 'none',
+                borderLeft: 'none',
+                cursor: 'pointer',
+              }}
+            >
+              {showAllOrders ? 'Show less' : `Show all ${c.orders} orders`}
+            </button>
+          )}
         </section>
       </div>
 
-      {/* compliance detail (TradePass) */}
-      <Card title="Compliance · TradePass">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <DetailLine label="Verification">
-            <Compliance c={c} />
-          </DetailLine>
-          <DetailLine label="Credit standing">
-            <span style={{ fontSize: 12.5, color: colors.text }}>{c.compliance.credit}</span>
-          </DetailLine>
-          <DetailLine label="Verified on">
-            <span style={{ fontSize: 12.5, color: colors.textMuted }}>{c.compliance.verifiedOn}</span>
-          </DetailLine>
-        </div>
-      </Card>
-
       <span style={{ fontSize: 11, color: colors.textMuted, opacity: 0.85 }}>
-        Tier, order history &amp; relationship from Pipeline · verification &amp; credit from TradePass.
+        Tier, order history, and relationship data from Pipeline.
       </span>
     </div>
+  )
+}
+
+// Per-row account note cell for Order History.
+// Rows with a note show a quiet icon; clicking opens a portal popover.
+// Rows without a note show a subtle "+" that opens an add form.
+function OrderNoteCell({ note, onSave }: { note?: string; onSave: (text: string) => void }) {
+  const [mode, setMode] = useState<'closed' | 'view' | 'add'>('closed')
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null)
+  const [draft, setDraft] = useState('')
+
+  const open = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    const r = e.currentTarget.getBoundingClientRect()
+    setPos({ x: r.right, y: r.top })
+    if (note) {
+      setMode('view')
+    } else {
+      setDraft('')
+      setMode('add')
+    }
+  }
+
+  const close = () => { setMode('closed'); setPos(null) }
+
+  const save = () => {
+    const text = draft.trim()
+    if (text) onSave(text)
+    close()
+  }
+
+  return (
+    <>
+      {note ? (
+        <span
+          onClick={open}
+          title="Account note"
+          style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', opacity: 0.55, transition: 'opacity 100ms ease' }}
+          onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.opacity = '1')}
+          onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.opacity = '0.55')}
+        >
+          <Icon name="source" size={12} color={colors.textMuted} />
+        </span>
+      ) : (
+        <span
+          onClick={open}
+          title="Add note"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+            fontWeight: 400,
+            color: colors.textMuted,
+            opacity: 0.25,
+            cursor: 'pointer',
+            lineHeight: 1,
+            width: 16,
+            height: 16,
+            transition: 'opacity 100ms ease',
+          }}
+          onMouseEnter={(e) => ((e.currentTarget as HTMLElement).style.opacity = '0.6')}
+          onMouseLeave={(e) => ((e.currentTarget as HTMLElement).style.opacity = '0.25')}
+        >
+          +
+        </span>
+      )}
+
+      {mode !== 'closed' && pos && createPortal(
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            right: `calc(100vw - ${pos.x}px)`,
+            top: pos.y,
+            transform: 'translateY(calc(-100% - 6px))',
+            zIndex: 9999,
+            width: 272,
+            background: colors.surface,
+            border: `1px solid ${colors.border}`,
+            borderRadius: radius.card,
+            boxShadow: shadow.raised,
+            padding: '12px 14px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {mode === 'view' && (
+            <>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+                <span style={{ fontSize: 12.5, color: colors.text, lineHeight: 1.5 }}>{note}</span>
+                <button
+                  onClick={close}
+                  style={{ fontSize: 16, color: colors.textMuted, background: 'transparent', border: 'none', padding: 0, lineHeight: 1, cursor: 'pointer', flexShrink: 0 }}
+                >
+                  ×
+                </button>
+              </div>
+              <span style={{ fontSize: 11, color: colors.textMuted }}>Account note</span>
+            </>
+          )}
+          {mode === 'add' && (
+            <>
+              <textarea
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="Add an account note..."
+                autoFocus
+                rows={3}
+                onKeyDown={(e) => { if (e.key === 'Escape') close() }}
+                style={{
+                  fontSize: 12.5,
+                  color: colors.text,
+                  background: colors.appBg,
+                  border: `1px solid ${colors.border}`,
+                  borderRadius: radius.field,
+                  padding: '7px 9px',
+                  outline: 'none',
+                  resize: 'none',
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  lineHeight: 1.45,
+                  fontFamily: 'inherit',
+                }}
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  onClick={save}
+                  disabled={!draft.trim()}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: draft.trim() ? '#fff' : colors.textMuted,
+                    background: draft.trim() ? colors.buttonPrimary : colors.appBg,
+                    border: 'none',
+                    borderRadius: radius.field,
+                    padding: '5px 14px',
+                    cursor: draft.trim() ? 'pointer' : 'default',
+                    transition: 'background 100ms ease',
+                  }}
+                >
+                  Save
+                </button>
+                <button
+                  onClick={close}
+                  style={{ fontSize: 12, fontWeight: 500, color: colors.textMuted, background: 'transparent', border: 'none', padding: '5px 6px', cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </>
+          )}
+        </div>,
+        document.body
+      )}
+    </>
   )
 }
 
@@ -325,21 +552,23 @@ function CreateQuoteButton({ onClick }: { onClick: () => void }) {
   )
 }
 
-// Lighter than the white section cards — supporting context, not focal.
+// Lighter than the white section cards — supporting context, deliberately
+// smaller and quieter than the header to maintain hierarchy.
 function LightStat({ value, label }: { value: string; label: string }) {
   return (
     <div
       style={{
         flex: 1,
         background: colors.appBgDeep,
+        border: `1px solid ${colors.border}`,
         borderRadius: 10,
-        padding: '10px 12px',
+        padding: '9px 11px',
         display: 'flex',
         flexDirection: 'column',
         gap: 4,
       }}
     >
-      <span style={{ fontSize: 16, fontWeight: 700, color: colors.text, letterSpacing: '-0.01em', lineHeight: 1 }}>
+      <span style={{ fontSize: 14, fontWeight: 700, color: colors.text, letterSpacing: '-0.01em', lineHeight: 1 }}>
         {value}
       </span>
       <span style={groupLabel}>{label}</span>
@@ -366,21 +595,13 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   )
 }
 
-function DetailLine({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <span style={{ ...groupLabel, minWidth: 110 }}>{label}</span>
-      {children}
-    </div>
-  )
-}
 
 function Th({ children, right }: { children?: React.ReactNode; right?: boolean }) {
   return (
     <th
       style={{
         ...groupLabel,
-        fontSize: 9,
+        fontSize: 10,
         textAlign: right ? 'right' : 'left',
         padding: '11px 12px 11px 0',
         borderBottom: `1px solid ${colors.border}`,
@@ -396,9 +617,9 @@ function Th({ children, right }: { children?: React.ReactNode; right?: boolean }
 // A green (strategic), B neutral (standard), C amber (watch).
 function TierTag({ tier, large }: { tier: 'A' | 'B' | 'C'; large?: boolean }) {
   const map = {
-    A: { color: colors.success, bg: 'rgba(46,158,91,0.15)', border: 'transparent' },
+    A: { color: colors.success, bg: 'rgba(46,158,91,0.15)', border: 'rgba(46,158,91,0.35)' },
     B: { color: colors.textMuted, bg: colors.appBgDeep, border: colors.border },
-    C: { color: colors.warning, bg: 'rgba(232,144,42,0.17)', border: 'transparent' },
+    C: { color: colors.warning, bg: 'rgba(232,144,42,0.17)', border: 'rgba(232,144,42,0.40)' },
   }
   const s = map[tier]
   return (
@@ -407,17 +628,43 @@ function TierTag({ tier, large }: { tier: 'A' | 'B' | 'C'; large?: boolean }) {
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        height: large ? 24 : 20,
-        padding: large ? '0 10px' : '0 7px',
-        borderRadius: 7,
-        fontSize: large ? 12.5 : 11,
+        gap: large ? 7 : 0,
+        height: large ? 38 : 20,
+        padding: large ? '0 16px' : '0 7px',
+        borderRadius: large ? 11 : 7,
+        fontSize: large ? 15 : 11,
         fontWeight: 700,
+        letterSpacing: large ? '-0.01em' : undefined,
         color: s.color,
         background: s.bg,
-        border: `1px solid ${s.border}`,
+        border: `${large ? 1.5 : 1}px solid ${s.border}`,
+        cursor: large ? 'default' : undefined,
       }}
     >
       Tier {tier}
+      {large && (
+        <span
+          style={{
+            width: 15,
+            height: 15,
+            borderRadius: 999,
+            border: `1.5px solid ${s.color}`,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 9,
+            fontWeight: 700,
+            color: s.color,
+            lineHeight: 1,
+            flexShrink: 0,
+            opacity: 0.55,
+            letterSpacing: 0,
+            userSelect: 'none',
+          }}
+        >
+          i
+        </span>
+      )}
     </span>
   )
 }

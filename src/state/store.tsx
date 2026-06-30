@@ -117,6 +117,28 @@ export interface AppState {
 const initialState: AppState = {
   products: [
     {
+      id: 'pp',
+      product: 'PP',
+      grade: 'Injection molding',
+      producer: 'Meridian Petrochem',
+      owningPD: 'Maya Chen',
+      batchCost: 58,
+      floor: 64,
+      recommended: 72,
+      lastPaid: 70,
+      setDate: '2026-06-06',
+      setBy: 'Maya Chen',
+      batchRef: 'MP1187',
+      rationale: 'Set 6 Jun, pre-crude-correction · review',
+      feedstock: 'WTI crude (via propylene)',
+      status: 'stale',
+      pdPortfolio: true,
+      trend: { series: [75, 76, 74, 73, 72, 71.5, 72], deltaPct: -2.9 },
+      intelNote: 'Supplier mentioned a price increase likely next quarter. Propylene margins have been under pressure.',
+      intelBy: 'Maya Chen',
+      intelDate: '2026-06-10',
+    },
+    {
       id: 'hdpe',
       product: 'HDPE',
       grade: 'Blow molding',
@@ -126,9 +148,9 @@ const initialState: AppState = {
       floor: 68,
       recommended: 78,
       lastPaid: 76,
-      setDate: '2026-06-19', // → "6 days ago" → CURRENT / green
+      setDate: '2026-06-19',
       setBy: 'Maya Chen',
-      batchRef: 'GS-HDPE-2241',
+      batchRef: 'GS2241',
       rationale: 'Crude elevated, holding above last-paid',
       feedstock: 'WTI crude',
       status: 'current',
@@ -136,8 +158,6 @@ const initialState: AppState = {
       trend: { series: [83, 84, 82, 80, 79, 77.5, 78], deltaPct: -4.0 },
     },
     {
-      // Second HDPE batch (Meridian) — same polymer, different cost basis →
-      // different floor. Shown in the PD portfolio AND selectable on the AM side.
       id: 'hdpe-mer',
       product: 'HDPE',
       grade: 'Blow molding',
@@ -149,31 +169,15 @@ const initialState: AppState = {
       lastPaid: 76,
       setDate: '2026-06-19',
       setBy: 'Maya Chen',
-      batchRef: 'MP-HDPE-0934',
+      batchRef: 'MP0934',
       rationale: 'Higher batch cost basis than the Gulfstone lot',
       feedstock: 'WTI crude',
       status: 'current',
       pdPortfolio: true,
       trend: { series: [85, 86, 84, 82.5, 81, 79.5, 80], deltaPct: -3.6 },
-    },
-    {
-      id: 'pp',
-      product: 'PP',
-      grade: 'Injection molding',
-      producer: 'Meridian Petrochem',
-      owningPD: 'David Okafor',
-      batchCost: 58,
-      floor: 64,
-      recommended: 72,
-      lastPaid: 70,
-      setDate: '2026-06-06', // → "19 days ago" → STALE / amber
-      setBy: 'David Okafor',
-      batchRef: 'MP-PP-1187',
-      rationale: 'Set 6 Jun, pre-crude-correction · review',
-      feedstock: 'WTI crude (via propylene)',
-      status: 'stale',
-      pdPortfolio: true,
-      trend: { series: [75, 76, 74, 73, 72, 71.5, 72], deltaPct: -2.9 },
+      intelNote: 'Meridian flagged possible allocation tightening in Q3. May affect availability on this batch.',
+      intelBy: 'Maya Chen',
+      intelDate: '2026-06-18',
     },
   ],
   // The AM now BUILDS the quote from empty — no seeded line items. The customer
@@ -323,9 +327,6 @@ export function applyFloorUpdate(
   recommended: number,
   editedBy = 'Maya Chen',
 ): AppState {
-  const prod = prev.products.find((p) => p.id === productId)
-  const productName = prod?.product ?? 'Pricing'
-
   return {
     ...prev,
     products: prev.products.map((p) =>
@@ -354,12 +355,6 @@ export function applyFloorUpdate(
     pulse: prev.pulse + 1,
     pulseProductId: productId,
     pulseTone: 'current',
-    // Cross-module cue — implies the refresh follows the AM into Pipeline/Workspace.
-    notification: {
-      id: prev.pulse + 1,
-      source: 'PriceBook',
-      message: `${productName} pricing updated on ${prev.quote.customer} quote`,
-    },
   }
 }
 
@@ -607,11 +602,6 @@ export function importPortfolio(prev: AppState, rows: ImportRow[]): AppState {
           pulse: prev.pulse + 1,
           pulseProductId: firstChanged,
           pulseTone: 'current' as const,
-          notification: {
-            id: prev.pulse + 1,
-            source: 'PriceBook',
-            message: `Portfolio pricing updated on ${prev.quote.customer} quote`,
-          },
         }
       : {}),
   }
@@ -653,6 +643,41 @@ export function logMarketIntel(
         }
       : {}),
   }
+}
+
+// ── PD adds a new product row to the portfolio ───────────────────────────
+export interface NewProductFields {
+  product: string
+  grade: string
+  producer: string
+  batchRef: string
+  batchCost: number
+  floor: number
+  recommended: number
+}
+
+export function addProduct(prev: AppState, fields: NewProductFields): AppState {
+  const id = `custom-${prev.products.length}-${fields.batchRef.replace(/\s+/g, '').toLowerCase()}`
+  const entry: ProductFloor = {
+    id,
+    product: fields.product,
+    grade: fields.grade || fields.product.toLowerCase() + ' grade',
+    producer: fields.producer,
+    batchRef: fields.batchRef,
+    batchCost: fields.batchCost,
+    floor: fields.floor,
+    recommended: fields.recommended,
+    lastPaid: fields.floor,
+    setDate: TODAY_ISO,
+    setBy: 'Maya Chen',
+    owningPD: 'Maya Chen',
+    rationale: 'New product added',
+    feedstock: 'WTI crude',
+    status: 'current',
+    justUpdated: true,
+    pdPortfolio: true,
+  }
+  return { ...prev, products: [...prev.products, entry] }
 }
 
 // ── Context + hook ───────────────────────────────────────────────────────

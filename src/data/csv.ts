@@ -1,4 +1,5 @@
 import type { ProductFloor, ImportRow } from '../state/store'
+import type { HistPoint, SoldPoint } from './priceHistory'
 
 // Portfolio ↔ CSV. Values in ¢ (no symbol) so they round-trip cleanly. Import
 // matches rows to products by batch ref and reads floor + recommended.
@@ -26,6 +27,27 @@ export function downloadCsv(filename: string, csv: string): void {
   a.click()
   document.body.removeChild(a)
   URL.revokeObjectURL(url)
+}
+
+// Serialize filtered price history (rec + floor lines + sold transactions) to CSV.
+// The arrays passed in may already be range-filtered; the function does no
+// additional filtering. Columns: Date, Recommended, Floor, Sold, Customer.
+export function buildHistoryCsv(
+  productName: string,
+  batchRef: string,
+  rec: HistPoint[],
+  flr: HistPoint[],
+  sold: SoldPoint[],
+): string {
+  const title = `${productName},${batchRef}`
+  const flrMap = new Map(flr.map((p) => [p.t, p.v]))
+  const lineRows = rec.map((p) => [p.t, p.v, flrMap.get(p.t) ?? '', '', ''])
+  const soldRows = sold.map((s) => [s.t, '', '', s.v, s.customer])
+  const all = [...lineRows, ...soldRows].sort((a, b) =>
+    String(a[0]).localeCompare(String(b[0])),
+  )
+  const cols = ['Date', 'Recommended (c/lb)', 'Floor (c/lb)', 'Sold (c/lb)', 'Customer']
+  return [title, '', cols.join(','), ...all.map((r) => r.join(','))].join('\n')
 }
 
 export function parsePortfolioCsv(text: string): ImportRow[] {

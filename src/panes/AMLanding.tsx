@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { colors, radius } from '../theme'
 import { usePricebook } from '../state/store'
 import { PriceReference } from './PriceReference'
@@ -8,9 +8,20 @@ type Tab = 'market' | 'customers'
 
 // AM landing — two parallel reference surfaces (Market price reference and
 // Customer reference), switched by a tab. Upstream of the lightweight quote.
-export function AMLanding({ onBuildQuote }: { onBuildQuote: () => void }) {
+export function AMLanding({
+  onBuildQuote,
+  defaultTab,
+}: {
+  onBuildQuote: () => void
+  defaultTab?: Tab
+}) {
   const { state } = usePricebook()
-  const [tab, setTab] = useState<Tab>('market')
+  const [tab, setTab] = useState<Tab>(defaultTab ?? 'market')
+
+  // Sync when the caller requests a specific tab (e.g. after offer Done).
+  useEffect(() => {
+    if (defaultTab) setTab(defaultTab)
+  }, [defaultTab])
   const hasLines = state.quote.lines.length > 0
 
   return (

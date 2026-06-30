@@ -4,7 +4,6 @@ import {
   usePricebook,
   productFor,
   createOffer,
-  clearOffer,
 } from '../state/store'
 import { cents, money } from '../data/format'
 import { Icon } from './Icon'
@@ -212,8 +211,8 @@ export function CommitReasonDialog({
 }
 
 // The customer hand-off confirmation — appears the instant the offer commits.
-export function OfferSentDialog() {
-  const { state, setState } = usePricebook()
+export function OfferSentDialog({ onDone }: { onDone: () => void }) {
+  const { state } = usePricebook()
   const offer = state.offer
   if (!offer) return null
 
@@ -252,7 +251,7 @@ export function OfferSentDialog() {
           <div
             style={{
               display: 'flex',
-              alignItems: 'flex-start',
+              alignItems: 'center',
               gap: 7,
               background: 'rgba(232,144,42,0.10)',
               border: `1px solid rgba(232,144,42,0.30)`,
@@ -262,10 +261,9 @@ export function OfferSentDialog() {
               color: colors.text,
             }}
           >
-            <span style={{ color: colors.warning }}>⚑</span>
+            <span style={{ color: colors.warning, flexShrink: 0 }}>⚑</span>
             <span>
-              Accountability recorded · this below-floor override is on the audit trail.
-              Reason: <strong style={{ fontWeight: 600 }}>“{offer.overrideReason}”</strong>
+              Reason: <strong style={{ fontWeight: 600 }}>{offer.overrideReason}</strong>
             </span>
           </div>
         )}
@@ -297,7 +295,7 @@ export function OfferSentDialog() {
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <button
-            onClick={() => setState(clearOffer)}
+            onClick={onDone}
             style={{
               fontSize: 13,
               fontWeight: 600,
