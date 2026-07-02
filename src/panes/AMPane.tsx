@@ -16,16 +16,14 @@ import {
 
 import { cents, money, lb, lineTotal, grossMarginPct } from '../data/format'
 import { CUSTOMERS, type Customer } from '../data/customers'
-import { PaneHeader, SectionLabel } from '../components/primitives'
+import { SectionLabel } from '../components/primitives'
 import { Icon } from '../components/Icon'
 import { CommitReasonDialog, OfferSentDialog } from '../components/OfferDialogs'
 
 export function AMPane({
-  active = false,
   onBack,
   onOfferDone,
 }: {
-  active?: boolean
   onBack?: () => void
   onOfferDone?: () => void
 }) {

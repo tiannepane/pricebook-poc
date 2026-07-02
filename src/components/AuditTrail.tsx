@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { colors, radius, shadow, groupLabel, sectionHeading } from '../theme'
 import { usePricebook, type AuditEntry } from '../state/store'
 import { TierInfo } from './TierInfo'
-import { Icon } from './Icon'
 
 function shortWhen(w: string): string {
   if (w === 'just now') return w

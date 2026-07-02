@@ -184,39 +184,6 @@ function BuildQuoteRow({ onClick }: { onClick: () => void }) {
   )
 }
 
-function Compliance({ c }: { c: Customer }) {
-  const color = c.compliance.ok ? colors.success : colors.warning
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      {c.compliance.ok ? (
-        <Icon name="check" size={13} color={color} strokeWidth={2.4} />
-      ) : (
-        <span style={{ color }}>⚑</span>
-      )}
-      <span style={{ fontSize: 12, color: c.compliance.ok ? colors.text : color, fontWeight: c.compliance.ok ? 400 : 600 }}>
-        {c.compliance.label}
-      </span>
-    </span>
-  )
-}
-
-function StatusDot({ status }: { status: Customer['status'] }) {
-  const map: Record<Customer['status'], string> = {
-    Active: colors.success,
-    'At risk': colors.warning,
-    New: colors.textMuted,
-    Dormant: colors.border,
-  }
-  const color = map[status]
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-      <span style={{ width: 7, height: 7, borderRadius: 999, background: color }} />
-      <span style={{ fontSize: 12, color: status === 'Active' ? colors.textMuted : color, fontWeight: status === 'Active' ? 400 : 600 }}>
-        {status}
-      </span>
-    </span>
-  )
-}
 
 // ── Drill-in: relationship detail ────────────────────────────────────────
 function CustomerDetail({
